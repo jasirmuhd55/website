@@ -1,11 +1,14 @@
+const { prisma } = require('../config/db');
 const { ensureDatabaseInitialized } = require('./initDb');
 
 ensureDatabaseInitialized()
-  .then(() => {
+  .then(async () => {
     console.log('[DB] Schema & seed data initialized successfully.');
+    await prisma.$disconnect();
     process.exit(0);
   })
-  .catch((err) => {
+  .catch(async (err) => {
     console.error('[DB] Initialization failed:', err.message);
+    await prisma.$disconnect();
     process.exit(1);
   });

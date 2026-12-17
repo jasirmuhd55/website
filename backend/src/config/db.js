@@ -1,19 +1,25 @@
-const mysql = require('mysql2/promise');
+const { PrismaClient } = require('@prisma/client');
 require('dotenv').config();
 
-const dbConfig = {
-  host: process.env.DB_HOST || '127.0.0.1',
-  port: Number(process.env.DB_PORT || 3306),
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'pureglow_db',
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0,
-  decimalNumbers: true,
-  multipleStatements: true
-};
+function buildDatabaseUrl() {
+  if (process.env.DATABASE_URL && process.env.DATABASE_URL.trim()) {
+    return process.env.DATABASE_URL.trim();
+  }
 
-const pool = mysql.createPool(dbConfig);
+  const host = process.env.DB_HOST || '127.0.0.1';
+  const port = Number(process.env.DB_PORT || 3306);
+  const user = encodeURIComponent(process.env.DB_USER || 'root');
+  const password = encodeURIComponent(process.env.DB_PASSWORD || '');
+  const dbName = process.env.DB_NAME || 'pureglow_db';
+  const auth = password ? `${user}:${password}` : user;
 
-module.exports = { pool, dbConfig };
+  return `mysql://${auth}@${host}:${port}/${dbName}`;
+}
+
+if (!process.env.DATABASE_URL) {
+  process.env.DATABASE_URL = buildDatabaseUrl();
+}
+
+const prisma = new PrismaClient();
+
+module.exports = { prisma, buildDatabaseUrl };

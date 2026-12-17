@@ -13,7 +13,9 @@ CREATE TABLE IF NOT EXISTS admins (
   email VARCHAR(160) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
   role ENUM('super_admin', 'manager') NOT NULL DEFAULT 'super_admin',
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  token_version INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
 -- 1b. Customers table
@@ -136,6 +138,19 @@ CREATE TABLE IF NOT EXISTS newsletter_subscribers (
   id INT AUTO_INCREMENT PRIMARY KEY,
   email VARCHAR(160) NOT NULL UNIQUE,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 9. Per-order email verification codes (OTP)
+CREATE TABLE IF NOT EXISTS order_email_verifications (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(160) NOT NULL,
+  otp_hash VARCHAR(255) NOT NULL,
+  attempts INT NOT NULL DEFAULT 0,
+  expires_at DATETIME NOT NULL,
+  verified_at DATETIME DEFAULT NULL,
+  consumed_at DATETIME DEFAULT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_order_email_verifications_email_created (email, created_at)
 );
 
 -- Seed Categories

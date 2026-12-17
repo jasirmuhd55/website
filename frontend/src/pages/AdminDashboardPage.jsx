@@ -1,17 +1,29 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Check,
+  Copy,
+  CreditCard,
   DollarSign,
   Edit3,
+  Eye,
+  EyeOff,
+  KeyRound,
   LogOut,
+  MapPin,
+  MessageCircle,
   Package,
   Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
   ShoppingCart,
   Tag,
   Trash2,
   Upload,
+  User,
+  Users,
   X
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -48,14 +60,29 @@ const IMAGE_PRESETS = [
 ];
 
 export default function AdminDashboardPage() {
-  const { admin, loading: authLoading, logout } = useAuth();
+  const { admin, loading: authLoading, logout, updateSession } = useAuth();
 
   const [tab, setTab] = useState('products');
   const [dashboard, setDashboard] = useState(null);
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [customers, setCustomers] = useState([]);
   const [promos, setPromos] = useState([]);
+
+  const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
+
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
+  const [selectedCustomerDetail, setSelectedCustomerDetail] = useState(null);
+  const [loadingCustomerDetail, setLoadingCustomerDetail] = useState(false);
+  const [sendingWhatsAppId, setSendingWhatsAppId] = useState(null);
+  const [whatsappTargetPhone, setWhatsappTargetPhone] = useState('');
+  const knownOrderCountRef = useRef(null);
 
   const [inlineDrafts, setInlineDrafts] = useState({});
   const [savingRowId, setSavingRowId] = useState(null);
@@ -79,47 +106,136 @@ export default function AdminDashboardPage() {
     image_url: '/images/cat-skincare.jpg'
   });
 
+  const [accountForm, setAccountForm] = useState({
+    currentPassword: '',
+    newEmail: '',
+    newPassword: '',
+    confirmPassword: ''
+  });
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [savingAccount, setSavingAccount] = useState(false);
+
   const notify = (text, type = 'success') => {
     setToast({ text, type });
     setTimeout(() => setToast({ type: '', text: '' }), 4000);
   };
 
-  const loadAllAdminData = async () => {
+  const loadAllAdminData = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setRefreshing(true);
     try {
-      const [dashRes, prodRes, catRes, ordRes, promoRes] = await Promise.all([
+      const [dashRes, prodRes, catRes, ordRes, custRes, promoRes] = await Promise.all([
         api.getAdminDashboard(),
         api.getProducts({ includeInactive: '1' }),
         api.getCategories(),
-        api.getAdminOrders('all'),
+        api.getAdminOrders({ status: orderStatusFilter, search: orderSearch }),
+        api.getAdminCustomers(customerSearch),
         api.getPromos()
       ]);
+
+      const nextTotalOrders = dashRes?.stats?.total_orders ?? 0;
+      if (
+        silent &&
+        knownOrderCountRef.current !== null &&
+        nextTotalOrders > knownOrderCountRef.current
+      ) {
+        const diff = nextTotalOrders - knownOrderCountRef.current;
+        notify(`${diff} new customer order${diff > 1 ? 's' : ''} received!`);
+      }
+      knownOrderCountRef.current = nextTotalOrders;
 
       setDashboard(dashRes);
       setProducts(prodRes.products || []);
       setCategories(catRes.categories || []);
       setOrders(ordRes.orders || []);
+      setCustomers(custRes.customers || []);
       setPromos(promoRes.promos || []);
+      setLastSyncedAt(new Date());
 
-      const drafts = {};
-      (prodRes.products || []).forEach((p) => {
-        drafts[p.id] = {
-          price: String(p.price),
-          compare_at_price: p.compare_at_price ? String(p.compare_at_price) : '',
-          stock_quantity: String(p.stock_quantity),
-          is_active: Boolean(p.is_active)
-        };
-      });
-      setInlineDrafts(drafts);
+      if (!silent) {
+        const drafts = {};
+        (prodRes.products || []).forEach((p) => {
+          drafts[p.id] = {
+            price: String(p.price),
+            compare_at_price: p.compare_at_price ? String(p.compare_at_price) : '',
+            stock_quantity: String(p.stock_quantity),
+            is_active: Boolean(p.is_active)
+          };
+        });
+        setInlineDrafts(drafts);
+      }
     } catch (err) {
-      notify(err.message, 'error');
+      if (!silent) notify(err.message, 'error');
+    } finally {
+      if (!silent) setRefreshing(false);
     }
-  };
+  }, [orderStatusFilter, orderSearch, customerSearch]);
 
   useEffect(() => {
     if (admin) {
+      setAccountForm((prev) => ({ ...prev, newEmail: admin.email || '' }));
       loadAllAdminData();
     }
-  }, [admin]);
+  }, [admin, loadAllAdminData]);
+
+  // Poll every 15 seconds so newly completed customer orders appear automatically
+  useEffect(() => {
+    if (!admin) return undefined;
+    const timer = setInterval(() => {
+      loadAllAdminData({ silent: true });
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [admin, loadAllAdminData]);
+
+  const openOrderDetail = async (orderId) => {
+    setLoadingOrderDetail(true);
+    try {
+      const res = await api.getAdminOrderById(orderId);
+      setSelectedOrder(res.order);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setLoadingOrderDetail(false);
+    }
+  };
+
+  const openCustomerDetail = async (email) => {
+    setLoadingCustomerDetail(true);
+    try {
+      const res = await api.getAdminCustomerOrders(email);
+      setSelectedCustomerDetail(res);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setLoadingCustomerDetail(false);
+    }
+  };
+
+  const handleSendWhatsApp = async (orderId, phoneOverride = '') => {
+    setSendingWhatsAppId(orderId);
+    try {
+      const res = await api.sendOrderToWhatsApp(orderId, phoneOverride.trim());
+      if (res.delivered) {
+        notify(`Order details sent to WhatsApp (${res.recipient || res.mode}).`);
+      } else if (res.whatsappUrl) {
+        window.open(res.whatsappUrl, '_blank', 'noopener,noreferrer');
+        notify('Opened WhatsApp with formatted order details.');
+      }
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setSendingWhatsAppId(null);
+    }
+  };
+
+  const handleCopyWhatsAppSummary = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify('Formatted WhatsApp order summary copied.');
+    } catch {
+      notify('Unable to copy automatically. Please copy from WhatsApp preview.', 'error');
+    }
+  };
 
   if (authLoading) {
     return <div className="container section-block">Checking admin session...</div>;
@@ -245,6 +361,10 @@ export default function AdminDashboardPage() {
       await api.updateOrderStatus(orderId, nextStatus);
       notify(`Order updated to "${nextStatus}".`);
       await loadAllAdminData();
+      if (selectedOrder && selectedOrder.id === orderId) {
+        const res = await api.getAdminOrderById(orderId);
+        setSelectedOrder(res.order);
+      }
     } catch (err) {
       notify(err.message, 'error');
     }
@@ -271,6 +391,62 @@ export default function AdminDashboardPage() {
       await loadAllAdminData();
     } catch (err) {
       notify(err.message, 'error');
+    }
+  };
+
+  const handleUpdateAccount = async (e) => {
+    e.preventDefault();
+    const cleanEmail = accountForm.newEmail.trim().toLowerCase();
+    const emailChanged = Boolean(cleanEmail && cleanEmail !== (admin.email || '').toLowerCase());
+    const passwordChanged = Boolean(accountForm.newPassword);
+
+    if (!accountForm.currentPassword) {
+      notify('Please enter your current password to confirm changes.', 'error');
+      return;
+    }
+
+    if (!emailChanged && !passwordChanged) {
+      notify('Enter a new email address or a new password to update.', 'error');
+      return;
+    }
+
+    if (passwordChanged) {
+      if (accountForm.newPassword.length < 8 ||
+          !/[A-Z]/.test(accountForm.newPassword) ||
+          !/[a-z]/.test(accountForm.newPassword) ||
+          !/\d/.test(accountForm.newPassword)) {
+        notify(
+          'New password must be at least 8 characters and include uppercase, lowercase, and a number.',
+          'error'
+        );
+        return;
+      }
+      if (accountForm.newPassword !== accountForm.confirmPassword) {
+        notify('New password and confirmation do not match.', 'error');
+        return;
+      }
+    }
+
+    setSavingAccount(true);
+    try {
+      const payload = {
+        currentPassword: accountForm.currentPassword,
+        ...(emailChanged ? { newEmail: cleanEmail } : {}),
+        ...(passwordChanged ? { newPassword: accountForm.newPassword } : {})
+      };
+      const res = await api.updateAdminAccount(payload);
+      updateSession(res.token, res.user || res.admin);
+      setAccountForm({
+        currentPassword: '',
+        newEmail: (res.user || res.admin)?.email || cleanEmail,
+        newPassword: '',
+        confirmPassword: ''
+      });
+      notify(res.message || 'Admin credentials updated successfully.');
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setSavingAccount(false);
     }
   };
 
@@ -366,11 +542,17 @@ export default function AdminDashboardPage() {
             <button className={`filter-pill ${tab === 'orders' ? 'active' : ''}`} onClick={() => setTab('orders')}>
               Customer Orders ({orders.length})
             </button>
+            <button className={`filter-pill ${tab === 'customers' ? 'active' : ''}`} onClick={() => setTab('customers')}>
+              Customers ({customers.length})
+            </button>
             <button className={`filter-pill ${tab === 'categories' ? 'active' : ''}`} onClick={() => setTab('categories')}>
               Categories ({categories.length})
             </button>
             <button className={`filter-pill ${tab === 'promos' ? 'active' : ''}`} onClick={() => setTab('promos')}>
               Promo Codes ({promos.length})
+            </button>
+            <button className={`filter-pill ${tab === 'account' ? 'active' : ''}`} onClick={() => setTab('account')}>
+              Account &amp; Security
             </button>
           </div>
 
@@ -498,83 +680,292 @@ export default function AdminDashboardPage() {
 
         {/* ORDERS TAB */}
         {tab === 'orders' && (
-          <div className="data-table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Order #</th>
-                  <th>Customer &amp; Shipping Address</th>
-                  <th>Items</th>
-                  <th>Payment</th>
-                  <th>Total</th>
-                  <th>Order Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.length === 0 ? (
+          <div>
+            <div className="catalog-toolbar" style={{ marginBottom: 14, gap: 12 }}>
+              <div className="filter-pills">
+                {[
+                  { key: 'all', label: 'All' },
+                  { key: 'confirmed', label: 'Confirmed' },
+                  { key: 'processing', label: 'Processing' },
+                  { key: 'shipped', label: 'Shipped' },
+                  { key: 'delivered', label: 'Delivered' },
+                  { key: 'cancelled', label: 'Cancelled' }
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    className={`filter-pill ${orderStatusFilter === f.key ? 'active' : ''}`}
+                    onClick={() => setOrderStatusFilter(f.key)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ position: 'relative' }}>
+                  <Search
+                    size={15}
+                    style={{
+                      position: 'absolute',
+                      left: 11,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--pg-muted)'
+                    }}
+                  />
+                  <input
+                    className="input-control"
+                    placeholder="Search order #, name, email, phone..."
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    style={{ paddingLeft: 34, width: 250 }}
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => loadAllAdminData()}
+                  disabled={refreshing}
+                >
+                  <RefreshCw size={14} /> {refreshing ? 'Refreshing...' : 'Refresh'}
+                </button>
+                {lastSyncedAt && (
+                  <span style={{ fontSize: 12, color: 'var(--pg-muted)' }}>
+                    Auto-sync · {lastSyncedAt.toLocaleTimeString()}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead>
                   <tr>
-                    <td colSpan={6} style={{ textAlign: 'center', padding: 32, color: 'var(--pg-muted)' }}>
-                      No customer orders placed yet.
-                    </td>
+                    <th>Order #</th>
+                    <th>Customer &amp; Shipping Address</th>
+                    <th>Items</th>
+                    <th>Payment</th>
+                    <th>Total</th>
+                    <th>Order Status</th>
+                    <th>Details</th>
                   </tr>
-                ) : (
-                  orders.map((ord) => (
-                    <tr key={ord.id}>
-                      <td>
-                        <strong>{ord.order_number}</strong>
-                        <div style={{ fontSize: 11.5, color: 'var(--pg-muted)' }}>
-                          {new Date(ord.created_at).toLocaleString()}
-                        </div>
-                      </td>
-                      <td style={{ maxWidth: 260 }}>
-                        <strong>{ord.customer_name}</strong>
-                        <div style={{ fontSize: 12, color: 'var(--pg-muted)' }}>
-                          {ord.customer_email} · {ord.customer_phone}
-                        </div>
-                        <div style={{ fontSize: 12, marginTop: 4 }}>
-                          {ord.address_line1}
-                          {ord.address_line2 ? `, ${ord.address_line2}` : ''}, {ord.city}, {ord.state}{' '}
-                          {ord.postal_code}, {ord.country}
-                        </div>
-                      </td>
-                      <td>
-                        {ord.items?.map((it) => (
-                          <div key={it.id} style={{ fontSize: 12.5 }}>
-                            {it.product_name} × <strong>{it.quantity}</strong>
-                          </div>
-                        ))}
-                      </td>
-                      <td>
-                        <span className={`status-badge status-${ord.payment_status}`}>{ord.payment_status}</span>
-                        <div style={{ fontSize: 11.5, color: 'var(--pg-muted)', marginTop: 4 }}>
-                          {ord.payment_method?.toUpperCase()} {ord.card_last4 ? `•••• ${ord.card_last4}` : ord.upi_id || ''}
-                          <br />
-                          {ord.transaction_id}
-                        </div>
-                      </td>
-                      <td>
-                        <strong>${Number(ord.total_amount).toFixed(2)}</strong>
-                      </td>
-                      <td>
-                        <select
-                          className="select-control"
-                          value={ord.order_status}
-                          onChange={(e) => handleOrderStatusChange(ord.id, e.target.value)}
-                          style={{ padding: '6px 10px', fontSize: 13 }}
-                        >
-                          <option value="pending">Pending</option>
-                          <option value="confirmed">Confirmed</option>
-                          <option value="processing">Processing</option>
-                          <option value="shipped">Shipped</option>
-                          <option value="delivered">Delivered</option>
-                          <option value="cancelled">Cancelled (Restores Stock)</option>
-                        </select>
+                </thead>
+                <tbody>
+                  {orders.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} style={{ textAlign: 'center', padding: 32, color: 'var(--pg-muted)' }}>
+                        No customer orders match your current filter.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : (
+                    orders.map((ord) => (
+                      <tr key={ord.id}>
+                        <td>
+                          <button
+                            type="button"
+                            onClick={() => openOrderDetail(ord.id)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              cursor: 'pointer',
+                              fontWeight: 700,
+                              color: 'var(--pg-olive-deep)',
+                              textDecoration: 'underline'
+                            }}
+                          >
+                            {ord.order_number}
+                          </button>
+                          <div style={{ fontSize: 11.5, color: 'var(--pg-muted)' }}>
+                            {new Date(ord.created_at).toLocaleString()}
+                          </div>
+                        </td>
+                        <td style={{ maxWidth: 260 }}>
+                          <strong>{ord.customer_name}</strong>
+                          <div style={{ fontSize: 12, color: 'var(--pg-muted)' }}>
+                            {ord.customer_email} · {ord.customer_phone}
+                          </div>
+                          <div style={{ fontSize: 12, marginTop: 4 }}>
+                            {ord.address_line1}
+                            {ord.address_line2 ? `, ${ord.address_line2}` : ''}, {ord.city}, {ord.state}{' '}
+                            {ord.postal_code}, {ord.country}
+                          </div>
+                        </td>
+                        <td>
+                          {ord.items?.map((it) => (
+                            <div key={it.id} style={{ fontSize: 12.5 }}>
+                              {it.product_name} × <strong>{it.quantity}</strong>{' '}
+                              <span style={{ color: 'var(--pg-muted)' }}>
+                                (${Number(it.line_total).toFixed(2)})
+                              </span>
+                            </div>
+                          ))}
+                        </td>
+                        <td>
+                          <span className={`status-badge status-${ord.payment_status}`}>{ord.payment_status}</span>
+                          <div style={{ fontSize: 11.5, color: 'var(--pg-muted)', marginTop: 4 }}>
+                            {ord.payment_method?.toUpperCase()} {ord.card_last4 ? `•••• ${ord.card_last4}` : ord.upi_id || ''}
+                            <br />
+                            {ord.transaction_id}
+                          </div>
+                        </td>
+                        <td>
+                          <strong>${Number(ord.total_amount).toFixed(2)}</strong>
+                        </td>
+                        <td>
+                          <select
+                            className="select-control"
+                            value={ord.order_status}
+                            onChange={(e) => handleOrderStatusChange(ord.id, e.target.value)}
+                            style={{ padding: '6px 10px', fontSize: 13 }}
+                          >
+                            <option value="pending">Pending</option>
+                            <option value="confirmed">Confirmed</option>
+                            <option value="processing">Processing</option>
+                            <option value="shipped">Shipped</option>
+                            <option value="delivered">Delivered</option>
+                            <option value="cancelled">Cancelled (Restores Stock)</option>
+                          </select>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => openOrderDetail(ord.id)}
+                              disabled={loadingOrderDetail}
+                              title="View full order details"
+                            >
+                              <Eye size={14} /> View
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => handleSendWhatsApp(ord.id)}
+                              disabled={sendingWhatsAppId === ord.id}
+                              title="Send order details to WhatsApp"
+                              style={{ color: '#1b6e3a', borderColor: '#b7d7c0' }}
+                            >
+                              <MessageCircle size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* CUSTOMERS TAB */}
+        {tab === 'customers' && (
+          <div>
+            <div className="catalog-toolbar" style={{ marginBottom: 14, gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Users size={18} color="var(--pg-sage)" />
+                <span style={{ fontSize: 14, color: 'var(--pg-muted)' }}>
+                  Registered customers and guest buyers grouped by verified checkout email.
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ position: 'relative' }}>
+                  <Search
+                    size={15}
+                    style={{
+                      position: 'absolute',
+                      left: 11,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--pg-muted)'
+                    }}
+                  />
+                  <input
+                    className="input-control"
+                    placeholder="Search customer name, email, phone..."
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    style={{ paddingLeft: 34, width: 260 }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => loadAllAdminData()}
+                  disabled={refreshing}
+                >
+                  <RefreshCw size={14} /> Refresh
+                </button>
+              </div>
+            </div>
+
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Customer</th>
+                    <th>Account</th>
+                    <th>Phone</th>
+                    <th>Latest Shipping Address</th>
+                    <th>Orders</th>
+                    <th>Total Spent</th>
+                    <th>Last Order</th>
+                    <th>History</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {customers.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} style={{ textAlign: 'center', padding: 32, color: 'var(--pg-muted)' }}>
+                        No customers found.
+                      </td>
+                    </tr>
+                  ) : (
+                    customers.map((cust) => (
+                      <tr key={cust.email}>
+                        <td>
+                          <strong>{cust.name}</strong>
+                          <div style={{ fontSize: 12, color: 'var(--pg-muted)' }}>{cust.email}</div>
+                        </td>
+                        <td>
+                          <span
+                            className={`status-badge ${
+                              cust.is_registered ? 'status-confirmed' : 'status-pending'
+                            }`}
+                          >
+                            {cust.is_registered ? 'Registered' : 'Guest'}
+                          </span>
+                        </td>
+                        <td>{cust.phone || '—'}</td>
+                        <td style={{ maxWidth: 250, fontSize: 12.5 }}>{cust.latest_address || '—'}</td>
+                        <td>
+                          <strong>{cust.order_count}</strong>
+                        </td>
+                        <td>
+                          <strong>${Number(cust.total_spent || 0).toFixed(2)}</strong>
+                        </td>
+                        <td style={{ fontSize: 12, color: 'var(--pg-muted)' }}>
+                          {cust.last_order_at ? new Date(cust.last_order_at).toLocaleDateString() : '—'}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => openCustomerDetail(cust.email)}
+                            disabled={loadingCustomerDetail}
+                          >
+                            <Eye size={14} /> Details
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
@@ -751,6 +1142,115 @@ export default function AdminDashboardPage() {
                 <Plus size={15} /> Create Promo Code
               </button>
             </form>
+          </div>
+        )}
+
+        {/* ACCOUNT & SECURITY TAB */}
+        {tab === 'account' && (
+          <div className="split-layout">
+            <form onSubmit={handleUpdateAccount} className="panel-card">
+              <h3 className="font-serif" style={{ fontSize: 24, margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <KeyRound size={20} /> Update Admin Email &amp; Password
+              </h3>
+              <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--pg-muted)' }}>
+                For your security, your current password is required. Saving changes will refresh this session and sign out any other active admin sessions.
+              </p>
+
+              <div className="field-group">
+                <label>Current Password *</label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type={showCurrentPassword ? 'text' : 'password'}
+                    className="input-control"
+                    required
+                    autoComplete="current-password"
+                    placeholder="Enter current password"
+                    value={accountForm.currentPassword}
+                    onChange={(e) => setAccountForm({ ...accountForm, currentPassword: e.target.value })}
+                    style={{ paddingRight: 40 }}
+                  />
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => setShowCurrentPassword((v) => !v)}
+                    aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'}
+                    style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)' }}
+                  >
+                    {showCurrentPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="field-group">
+                <label>Admin Email Address</label>
+                <input
+                  type="email"
+                  className="input-control"
+                  required
+                  autoComplete="email"
+                  value={accountForm.newEmail}
+                  onChange={(e) => setAccountForm({ ...accountForm, newEmail: e.target.value })}
+                />
+              </div>
+
+              <div className="form-grid-2">
+                <div className="field-group">
+                  <label>New Password (Optional)</label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type={showNewPassword ? 'text' : 'password'}
+                      className="input-control"
+                      autoComplete="new-password"
+                      placeholder="Leave blank to keep current"
+                      value={accountForm.newPassword}
+                      onChange={(e) => setAccountForm({ ...accountForm, newPassword: e.target.value })}
+                      style={{ paddingRight: 40 }}
+                    />
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => setShowNewPassword((v) => !v)}
+                      aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                      style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)' }}
+                    >
+                      {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <label>Confirm New Password</label>
+                  <input
+                    type={showNewPassword ? 'text' : 'password'}
+                    className="input-control"
+                    autoComplete="new-password"
+                    placeholder="Re-enter new password"
+                    value={accountForm.confirmPassword}
+                    onChange={(e) => setAccountForm({ ...accountForm, confirmPassword: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <p style={{ margin: '0 0 18px', fontSize: 12.5, color: 'var(--pg-muted)' }}>
+                Password policy: at least 8 characters with uppercase, lowercase, and a number.
+              </p>
+
+              <button type="submit" className="btn btn-primary btn-sm" disabled={savingAccount}>
+                <Check size={15} /> {savingAccount ? 'Updating...' : 'Save Admin Credentials'}
+              </button>
+            </form>
+
+            <div className="panel-card" style={{ alignSelf: 'start' }}>
+              <h3 className="font-serif" style={{ fontSize: 22, margin: '0 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <ShieldCheck size={20} style={{ color: 'var(--pg-sage)' }} /> Security Notes
+              </h3>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, lineHeight: 1.7, color: 'var(--pg-muted)' }}>
+                <li><strong>Current admin email:</strong> {admin.email}</li>
+                <li><strong>Session revocation:</strong> Every update increments your token version so older browser sessions are logged out automatically.</li>
+                <li><strong>Email uniqueness:</strong> Admin emails cannot overlap with existing customer accounts.</li>
+                <li><strong>Seed config:</strong> Changes made here are stored in MySQL and will not be overwritten by <code>backend/.env</code> on server restart.</li>
+              </ul>
+            </div>
           </div>
         )}
       </div>
@@ -949,6 +1449,480 @@ export default function AdminDashboardPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Order Details Modal */}
+      {selectedOrder && (
+        <div className="overlay-center" onClick={() => setSelectedOrder(null)}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: 820, padding: 28, maxHeight: '92vh', overflowY: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: 12,
+                marginBottom: 18
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--pg-sage)', fontWeight: 700 }}>
+                  Order Details
+                </div>
+                <h2 className="font-serif" style={{ margin: '2px 0 4px', fontSize: 30 }}>
+                  {selectedOrder.order_number}
+                </h2>
+                <div style={{ fontSize: 12.5, color: 'var(--pg-muted)' }}>
+                  Placed: {new Date(selectedOrder.created_at).toLocaleString()} · Updated:{' '}
+                  {new Date(selectedOrder.updated_at).toLocaleString()}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <select
+                  className="select-control"
+                  value={selectedOrder.order_status}
+                  onChange={(e) => handleOrderStatusChange(selectedOrder.id, e.target.value)}
+                  style={{ padding: '6px 10px', fontSize: 13 }}
+                >
+                  <option value="pending">Pending</option>
+                  <option value="confirmed">Confirmed</option>
+                  <option value="processing">Processing</option>
+                  <option value="shipped">Shipped</option>
+                  <option value="delivered">Delivered</option>
+                  <option value="cancelled">Cancelled (Restores Stock)</option>
+                </select>
+                <button className="icon-btn" onClick={() => setSelectedOrder(null)}>
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="form-grid-2" style={{ marginBottom: 20 }}>
+              {/* Customer & Delivery Info */}
+              <div style={{ background: 'var(--pg-cream)', borderRadius: 12, padding: 16 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: 8
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13.5 }}>
+                    <User size={15} /> Customer &amp; Shipping
+                  </span>
+                  <span
+                    className={`status-badge ${
+                      selectedOrder.customer_profile?.is_registered ? 'status-confirmed' : 'status-pending'
+                    }`}
+                  >
+                    {selectedOrder.customer_profile?.is_registered ? 'Registered' : 'Guest'}
+                  </span>
+                </div>
+                <div style={{ fontSize: 13.5, lineHeight: 1.6 }}>
+                  <strong>{selectedOrder.customer_name}</strong>
+                  <br />
+                  {selectedOrder.customer_email}
+                  <br />
+                  {selectedOrder.customer_phone}
+                  <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--pg-border)' }}>
+                    <MapPin size={13} style={{ display: 'inline', marginRight: 4 }} />
+                    {selectedOrder.address_line1}
+                    {selectedOrder.address_line2 ? `, ${selectedOrder.address_line2}` : ''},{' '}
+                    {selectedOrder.city}, {selectedOrder.state} {selectedOrder.postal_code},{' '}
+                    {selectedOrder.country}
+                  </div>
+                  {selectedOrder.delivery_notes && (
+                    <div style={{ marginTop: 6, fontSize: 12.5, color: 'var(--pg-muted)' }}>
+                      <strong>Delivery Notes:</strong> {selectedOrder.delivery_notes}
+                    </div>
+                  )}
+                  {selectedOrder.customer_profile && (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        paddingTop: 8,
+                        borderTop: '1px solid var(--pg-border)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        fontSize: 12.5
+                      }}
+                    >
+                      <span>
+                        {selectedOrder.customer_profile.total_orders} order(s) · $
+                        {Number(selectedOrder.customer_profile.lifetime_spend || 0).toFixed(2)} spent
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => {
+                          const email = selectedOrder.customer_email;
+                          setSelectedOrder(null);
+                          openCustomerDetail(email);
+                        }}
+                      >
+                        Customer History
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Payment & Totals */}
+              <div style={{ background: 'var(--pg-cream)', borderRadius: 12, padding: 16 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: 8
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13.5 }}>
+                    <CreditCard size={15} /> Payment &amp; Totals
+                  </span>
+                  <span className={`status-badge status-${selectedOrder.payment_status}`}>
+                    {selectedOrder.payment_status}
+                  </span>
+                </div>
+                <div style={{ fontSize: 13.5, lineHeight: 1.65 }}>
+                  <div>
+                    Method: <strong>{selectedOrder.payment_method?.toUpperCase() || 'CARD'}</strong>
+                    {selectedOrder.card_last4
+                      ? ` (${selectedOrder.card_brand} •••• ${selectedOrder.card_last4})`
+                      : selectedOrder.upi_id
+                      ? ` (${selectedOrder.upi_id})`
+                      : ''}
+                  </div>
+                  <div>Txn ID: {selectedOrder.transaction_id || '—'}</div>
+                  {selectedOrder.paid_at && (
+                    <div style={{ fontSize: 12, color: 'var(--pg-muted)' }}>
+                      Paid at: {new Date(selectedOrder.paid_at).toLocaleString()}
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      marginTop: 10,
+                      paddingTop: 8,
+                      borderTop: '1px solid var(--pg-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: 'var(--pg-muted)' }}>Subtotal</span>
+                      <span>${Number(selectedOrder.subtotal).toFixed(2)}</span>
+                    </div>
+                    {Number(selectedOrder.discount_amount) > 0 && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--pg-success)' }}>
+                        <span>
+                          Discount {selectedOrder.promo_code ? `(${selectedOrder.promo_code})` : ''}
+                        </span>
+                        <span>-${Number(selectedOrder.discount_amount).toFixed(2)}</span>
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: 'var(--pg-muted)' }}>Shipping</span>
+                      <span>
+                        {Number(selectedOrder.shipping_amount) === 0
+                          ? 'Free'
+                          : `$${Number(selectedOrder.shipping_amount).toFixed(2)}`}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        fontWeight: 700,
+                        fontSize: 15,
+                        paddingTop: 4,
+                        borderTop: '1px solid var(--pg-border)'
+                      }}
+                    >
+                      <span>Total Paid</span>
+                      <span>${Number(selectedOrder.total_amount).toFixed(2)}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Order Items Breakdown */}
+            <h3 className="font-serif" style={{ fontSize: 22, margin: '0 0 10px' }}>
+              Ordered Items ({selectedOrder.items?.length || 0})
+            </h3>
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>SKU / Size</th>
+                    <th>Unit Price</th>
+                    <th>Qty</th>
+                    <th>Line Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedOrder.items?.map((item) => (
+                    <tr key={item.id}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {item.product_image && (
+                            <img
+                              src={item.product_image}
+                              alt={item.product_name}
+                              style={{ width: 40, height: 40, borderRadius: 8, objectFit: 'cover' }}
+                            />
+                          )}
+                          <strong>{item.product_name}</strong>
+                        </div>
+                      </td>
+                      <td style={{ fontSize: 12.5, color: 'var(--pg-muted)' }}>
+                        {item.sku || '—'}
+                        {item.size_label ? ` · ${item.size_label}` : ''}
+                      </td>
+                      <td>${Number(item.unit_price).toFixed(2)}</td>
+                      <td>
+                        <strong>{item.quantity}</strong>
+                      </td>
+                      <td>
+                        <strong>${Number(item.line_total).toFixed(2)}</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* WhatsApp Order Notification & Sharing */}
+            <div
+              style={{
+                marginTop: 18,
+                padding: 16,
+                borderRadius: 12,
+                background: '#eef6f0',
+                border: '1px solid #b7d7c0',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14, color: '#1b6e3a' }}>
+                  <MessageCircle size={16} /> WhatsApp Order Details
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--pg-muted)', marginTop: 2 }}>
+                  Send this order summary to your admin WhatsApp (uses <code>ADMIN_WHATSAPP_NUMBER</code> by default, or enter a number below).
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <input
+                  className="input-control"
+                  placeholder="Optional # e.g. 919876543210"
+                  value={whatsappTargetPhone}
+                  onChange={(e) => setWhatsappTargetPhone(e.target.value)}
+                  style={{ width: 205, padding: '7px 10px', fontSize: 13 }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => handleSendWhatsApp(selectedOrder.id, whatsappTargetPhone)}
+                  disabled={sendingWhatsAppId === selectedOrder.id}
+                  style={{ background: '#1b6e3a', borderColor: '#1b6e3a' }}
+                >
+                  <MessageCircle size={14} />
+                  {sendingWhatsAppId === selectedOrder.id ? 'Sending...' : 'Send to WhatsApp'}
+                </button>
+                {selectedOrder.whatsapp_message && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => handleCopyWhatsAppSummary(selectedOrder.whatsapp_message)}
+                  >
+                    <Copy size={14} /> Copy Text
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Customer Details & Order History Modal */}
+      {selectedCustomerDetail && (
+        <div className="overlay-center" onClick={() => setSelectedCustomerDetail(null)}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: 800, padding: 28, maxHeight: '92vh', overflowY: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
+              <div>
+                <div style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--pg-sage)', fontWeight: 700 }}>
+                  Customer Details
+                </div>
+                <h2 className="font-serif" style={{ margin: '2px 0 4px', fontSize: 28 }}>
+                  {selectedCustomerDetail.customer.name}
+                </h2>
+                <div style={{ fontSize: 13.5, color: 'var(--pg-muted)' }}>
+                  {selectedCustomerDetail.customer.email}
+                  {selectedCustomerDetail.customer.phone ? ` · ${selectedCustomerDetail.customer.phone}` : ''}
+                </div>
+              </div>
+              <button className="icon-btn" onClick={() => setSelectedCustomerDetail(null)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="kpi-grid" style={{ marginBottom: 18 }}>
+              <div className="kpi-card">
+                <div style={{ fontSize: 12, color: 'var(--pg-sage)' }}>Account Type</div>
+                <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4 }}>
+                  {selectedCustomerDetail.customer.is_registered ? 'Registered Customer' : 'Guest Buyer'}
+                </div>
+              </div>
+              <div className="kpi-card">
+                <div style={{ fontSize: 12, color: 'var(--pg-sage)' }}>Total Orders</div>
+                <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
+                  {selectedCustomerDetail.customer.order_count}
+                </div>
+              </div>
+              <div className="kpi-card">
+                <div style={{ fontSize: 12, color: 'var(--pg-sage)' }}>Total Spent</div>
+                <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
+                  ${Number(selectedCustomerDetail.customer.total_spent || 0).toFixed(2)}
+                </div>
+              </div>
+            </div>
+
+            {selectedCustomerDetail.customer.latest_address && (
+              <div style={{ background: 'var(--pg-cream)', borderRadius: 10, padding: 12, marginBottom: 18, fontSize: 13.5 }}>
+                <strong>Latest Delivery Address:</strong> {selectedCustomerDetail.customer.latest_address}
+              </div>
+            )}
+
+            <h3 className="font-serif" style={{ fontSize: 22, margin: '0 0 10px' }}>
+              Order History ({selectedCustomerDetail.orders?.length || 0})
+            </h3>
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Order #</th>
+                    <th>Date</th>
+                    <th>Items</th>
+                    <th>Total</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedCustomerDetail.orders?.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: 'center', padding: 24, color: 'var(--pg-muted)' }}>
+                        This customer has not placed any orders yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    selectedCustomerDetail.orders?.map((ord) => (
+                      <tr key={ord.id}>
+                        <td>
+                          <strong>{ord.order_number}</strong>
+                        </td>
+                        <td style={{ fontSize: 12.5 }}>{new Date(ord.created_at).toLocaleString()}</td>
+                        <td style={{ fontSize: 12.5 }}>
+                          {ord.items?.map((it) => `${it.product_name} × ${it.quantity}`).join(', ')}
+                        </td>
+                        <td>
+                          <strong>${Number(ord.total_amount).toFixed(2)}</strong>
+                        </td>
+                        <td>
+                          <span className={`status-badge status-${ord.order_status}`}>{ord.order_status}</span>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => {
+                              setSelectedCustomerDetail(null);
+                              openOrderDetail(ord.id);
+                            }}
+                          >
+                            <Eye size={14} /> View Order
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* WhatsApp Order Notification & Sharing */}
+            <div
+              style={{
+                marginTop: 18,
+                padding: 16,
+                borderRadius: 12,
+                background: '#eef6f0',
+                border: '1px solid #b7d7c0',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14, color: '#1b6e3a' }}>
+                  <MessageCircle size={16} /> WhatsApp Order Details
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--pg-muted)', marginTop: 2 }}>
+                  Send this order summary to your admin WhatsApp (uses <code>ADMIN_WHATSAPP_NUMBER</code> by default, or enter a number below).
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <input
+                  className="input-control"
+                  placeholder="Optional # e.g. 919876543210"
+                  value={whatsappTargetPhone}
+                  onChange={(e) => setWhatsappTargetPhone(e.target.value)}
+                  style={{ width: 205, padding: '7px 10px', fontSize: 13 }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => handleSendWhatsApp(selectedOrder.id, whatsappTargetPhone)}
+                  disabled={sendingWhatsAppId === selectedOrder.id}
+                  style={{ background: '#1b6e3a', borderColor: '#1b6e3a' }}
+                >
+                  <MessageCircle size={14} />
+                  {sendingWhatsAppId === selectedOrder.id ? 'Sending...' : 'Send to WhatsApp'}
+                </button>
+                {selectedOrder.whatsapp_message && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => handleCopyWhatsAppSummary(selectedOrder.whatsapp_message)}
+                  >
+                    <Copy size={14} /> Copy Text
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

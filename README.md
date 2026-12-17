@@ -1,6 +1,6 @@
 # PureGlow Beauty & Skincare
 
-A full-stack botanical cosmetics e-commerce web application built with **React (Vite)**, **Node.js + Express**, and **MySQL 8.0**.
+A full-stack botanical cosmetics e-commerce web application built with **React (Vite)**, **Node.js + Express**, **Prisma ORM**, and **MySQL 8.0**.
 
 PureGlow combines a warm, editorial beauty storefront with live inventory tracking, promo code validation, atomic transactional checkout, customer order tracking, and a JWT-protected admin dashboard.
 
@@ -36,7 +36,7 @@ PureGlow combines a warm, editorial beauty storefront with live inventory tracki
   - Unified authentication supporting customer registration/login and admin login with JWT tokens and `bcryptjs` password hashing.
 - **Admin Dashboard (`/admin`)**
   - KPI overview, inline quick editing for product **price**, **compare-at price**, **stock quantity**, and **active visibility**.
-  - Full product CRUD with local image upload (`/uploads` via `multer`), category creation/editing, promo code management, and order status updates (automatically restoring stock when an order is marked `cancelled`).
+  - Full product CRUD with cloud image upload (Cloudinary via `multer` memory storage), category creation/editing, promo code management, and order status updates (automatically restoring stock when an order is marked `cancelled`).
 
 ---
 
@@ -45,42 +45,63 @@ PureGlow combines a warm, editorial beauty storefront with live inventory tracki
 | Layer | Technology |
 | --- | --- |
 | **Frontend** | React 18, React Router v6, Vite 5, Lucide React |
-| **Backend** | Node.js, Express 4, Multer, JWT (`jsonwebtoken`), `bcryptjs` |
-| **Database** | MySQL 8.0 (`mysql2/promise` connection pool) |
+| **Backend** | Node.js, Express 4, Prisma ORM (`@prisma/client`), Multer, Cloudinary, JWT (`jsonwebtoken`), `bcryptjs` |
+| **Database** | MySQL 8.0 (managed via Prisma ORM) |
 | **Styling** | Custom CSS design system (`frontend/src/styles/theme.css`) |
 
 ---
 
-## Project Structure
+## Project Structure (MVC Architecture)
 
 ```text
 .
 ├── .gitignore
 ├── README.md
-├── backend/
+├── backend/                      # Model + Controller (Express REST API + Prisma ORM)
 │   ├── database/
-│   │   └── schema.sql            # MySQL 8.0 schema + seed categories, products & promos
+│   │   └── schema.sql            # Reference MySQL 8.0 SQL schema & seed data
+│   ├── prisma/
+│   │   └── schema.prisma         # Prisma ORM schema for MySQL
 │   ├── src/
 │   │   ├── config/
-│   │   │   └── db.js             # MySQL connection pool
+│   │   │   ├── cloudinary.js     # Cloudinary SDK config & buffer upload helper
+│   │   │   └── db.js             # PrismaClient singleton & DATABASE_URL builder
+│   │   ├── controllers/
+│   │   │   ├── adminController.js    # Admin auth, dashboard KPIs, order status & newsletter
+│   │   │   ├── authController.js     # Unified login, registration, profile & order history
+│   │   │   ├── categoryController.js # Category listing & admin management
+│   │   │   ├── orderController.js    # Transactional checkout & order tracking
+│   │   │   ├── productController.js  # Product catalog, CRUD, inventory & image uploads
+│   │   │   └── promoController.js    # Promo code validation & admin management
 │   │   ├── middleware/
-│   │   │   └── auth.js           # JWT customer & admin auth middleware
+│   │   │   ├── auth.js           # JWT customer & admin auth middleware
+│   │   │   └── upload.js         # Multer memory-storage image upload middleware
+│   │   ├── models/
+│   │   │   ├── Admin.js          # Admin queries
+│   │   │   ├── Category.js       # Category queries
+│   │   │   ├── Customer.js       # Customer queries
+│   │   │   ├── Newsletter.js     # Newsletter subscriber queries
+│   │   │   ├── Order.js          # Order & order_items queries
+│   │   │   ├── Payment.js        # Payment transaction queries
+│   │   │   ├── Product.js        # Product catalog & inventory queries
+│   │   │   └── Promo.js          # Promo code queries
 │   │   ├── routes/
-│   │   │   ├── admin.js          # Admin login, dashboard KPIs, order status & newsletter
-│   │   │   ├── auth.js           # Customer registration, login, profile & order history
-│   │   │   ├── categories.js     # Category listing & admin management
-│   │   │   ├── orders.js         # Transactional checkout & order tracking
-│   │   │   ├── products.js       # Product catalog, CRUD, inventory & image uploads
-│   │   │   └── promos.js         # Promo code validation & admin management
+│   │   │   ├── index.js          # Central /api router & health check
+│   │   │   ├── admin.js          # /api/admin routes
+│   │   │   ├── auth.js           # /api/auth routes
+│   │   │   ├── categories.js     # /api/categories routes
+│   │   │   ├── orders.js         # /api/orders routes
+│   │   │   ├── products.js       # /api/products routes
+│   │   │   └── promos.js         # /api/promos routes
 │   │   ├── utils/
 │   │   │   ├── helpers.js        # Shipping, discount, slug & transaction ID helpers
 │   │   │   ├── initDb.js         # Auto-creates DB, tables, seed data & default admin
 │   │   │   └── seedRunner.js     # Standalone DB initialization runner
-│   │   └── server.js             # Express API entry point (default port 5000)
-│   ├── uploads/                  # Uploaded product images (ignored by Git)
+│   │   ├── app.js                # Express app configuration & middleware
+│   │   └── server.js             # Server entry point (default port 5000)
 │   ├── .env.example              # Environment variable template
 │   └── package.json
-└── frontend/
+└── frontend/                     # View Layer (React + Vite SPA)
     ├── public/images/            # Botanical product & banner photography
     ├── src/
     │   ├── api/client.js         # Fetch API client
@@ -91,7 +112,7 @@ PureGlow combines a warm, editorial beauty storefront with live inventory tracki
     │   ├── App.jsx
     │   └── main.jsx
     ├── index.html
-    ├── vite.config.js            # Dev proxy for /api and /uploads -> localhost:5000
+    ├── vite.config.js            # Dev proxy for /api -> localhost:5000
     └── package.json
 ```
 
@@ -122,6 +143,8 @@ cd backend
 Copy-Item .env.example .env
 # Edit .env with your MySQL credentials and a secure JWT_SECRET
 npm install
+npx prisma generate
+npx prisma db push
 npm run db:init
 npm run dev
 ```
@@ -133,11 +156,13 @@ cd backend
 cp .env.example .env
 # Edit .env with your MySQL credentials and a secure JWT_SECRET
 npm install
+npx prisma generate
+npx prisma db push
 npm run db:init
 npm run dev
 ```
 
-> **Note:** Both `npm run db:init` and backend server startup automatically execute `backend/database/schema.sql`, create the `pureglow_db` database, seed initial categories/products/promos, and create the default admin account if it does not yet exist.
+> **Note:** `npx prisma db push` syncs `backend/prisma/schema.prisma` to MySQL, and `npm run db:init` (or backend startup) seeds initial categories, products, promos, and the default admin account via Prisma if not yet present.
 
 The backend API runs at **`http://localhost:5000`** (health check: `GET /api/health`).
 
@@ -168,11 +193,16 @@ Configured in `backend/.env` (see `backend/.env.example`):
 | `DB_USER` | `root` | MySQL username |
 | `DB_PASSWORD` | `your_mysql_password` | MySQL password |
 | `DB_NAME` | `pureglow_db` | MySQL database name |
+| `DATABASE_URL` | `mysql://root:...@127.0.0.1:3306/pureglow_db` | Prisma MySQL connection string |
 | `JWT_SECRET` | `pureglow_super_secret_jwt_key_change_me` | Secret key for signing JWT tokens (change in production) |
 | `ADMIN_NAME` | `PureGlow Admin` | Default seeded admin display name |
 | `ADMIN_EMAIL` | `admin@pureglow.com` | Default seeded admin email |
 | `ADMIN_PASSWORD` | `Admin@12345` | Default seeded admin password |
 | `STRIPE_SECRET_KEY` | *(empty)* | Optional Stripe key (leave blank for built-in sandbox payment gateway) |
+| `CLOUDINARY_CLOUD_NAME` | *(empty)* | Cloudinary cloud name for product image uploads |
+| `CLOUDINARY_API_KEY` | *(empty)* | Cloudinary API key |
+| `CLOUDINARY_API_SECRET` | *(empty)* | Cloudinary API secret |
+| `CLOUDINARY_FOLDER` | `pureglow/products` | Target Cloudinary folder for uploaded product images |
 
 ---
 
@@ -243,7 +273,9 @@ Configured in `backend/.env` (see `backend/.env.example`):
 ### Backend (`backend/`)
 - `npm start` — Run production server (`node src/server.js`)
 - `npm run dev` — Run server with file watching (`node --watch src/server.js`)
-- `npm run db:init` — Initialize database schema, seed catalog, and default admin
+- `npm run prisma:generate` — Generate Prisma Client from `prisma/schema.prisma`
+- `npm run prisma:push` — Push Prisma schema to MySQL
+- `npm run db:init` — Seed initial catalog, promos, and default admin via Prisma
 
 ### Frontend (`frontend/`)
 - `npm run dev` — Start Vite development server (`localhost:5173`)

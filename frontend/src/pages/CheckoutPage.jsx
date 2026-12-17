@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import {
   CheckCircle2,
   CreditCard,
+  KeyRound,
   Lock,
+  Mail,
   MapPin,
   ShieldCheck,
   Smartphone,
@@ -68,13 +70,112 @@ export default function CheckoutPage() {
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState(null);
 
+  const [verificationId, setVerificationId] = useState(null);
+  const [verificationCode, setVerificationCode] = useState('');
+  const [verificationToken, setVerificationToken] = useState('');
+  const [verifiedEmail, setVerifiedEmail] = useState('');
+  const [sandboxCode, setSandboxCode] = useState('');
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [otpError, setOtpError] = useState('');
+  const [otpNotice, setOtpNotice] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = setTimeout(() => setResendCooldown((sec) => sec - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
+  const normalizedEmail = shippingForm.customer_email.trim().toLowerCase();
+  const isEmailVerified = Boolean(
+    verificationToken && verifiedEmail && verifiedEmail === normalizedEmail
+  );
+
+  const resetEmailVerification = () => {
+    setVerificationId(null);
+    setVerificationCode('');
+    setVerificationToken('');
+    setVerifiedEmail('');
+    setSandboxCode('');
+    setOtpError('');
+    setOtpNotice('');
+  };
+
   const handleShippingChange = (field, value) => {
     setShippingForm((prev) => ({ ...prev, [field]: value }));
+    if (field === 'customer_email') {
+      const nextNormalized = value.trim().toLowerCase();
+      if (nextNormalized !== verifiedEmail) {
+        resetEmailVerification();
+      }
+    }
+  };
+
+  const handleSendOtp = async () => {
+    setOtpError('');
+    setOtpNotice('');
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setOtpError('Please enter a valid email address first.');
+      return;
+    }
+
+    setSendingOtp(true);
+    try {
+      const res = await api.sendCheckoutEmailOtp(normalizedEmail);
+      setVerificationId(res.verificationId);
+      setVerificationCode('');
+      setVerificationToken('');
+      setVerifiedEmail('');
+      setSandboxCode(res.sandboxCode || '');
+      setResendCooldown(30);
+      setOtpNotice(`Verification code sent to ${res.maskedEmail}. Valid for 10 minutes.`);
+    } catch (err) {
+      setOtpError(err.message);
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setOtpError('');
+    setOtpNotice('');
+    if (!verificationId) {
+      setOtpError('Please request a verification code first.');
+      return;
+    }
+    if (!/^\d{6}$/.test(verificationCode.trim())) {
+      setOtpError('Enter the 6-digit verification code.');
+      return;
+    }
+
+    setVerifyingOtp(true);
+    try {
+      const res = await api.verifyCheckoutEmailOtp({
+        verificationId,
+        email: normalizedEmail,
+        code: verificationCode.trim()
+      });
+      setVerificationToken(res.verificationToken);
+      setVerifiedEmail(res.email);
+      setSandboxCode('');
+      setOtpNotice('Email verified for this order.');
+    } catch (err) {
+      setOtpError(err.message);
+    } finally {
+      setVerifyingOtp(false);
+    }
   };
 
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (!isEmailVerified) {
+      setError('Please verify your email address with a 6-digit code before placing your order.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -82,6 +183,7 @@ export default function CheckoutPage() {
         items: items.map((i) => ({ productId: i.id, quantity: i.quantity })),
         shipping: shippingForm,
         promoCode: promo?.code || null,
+        verificationToken,
         payment: {
           method: paymentMethod,
           cardHolder: paymentForm.cardHolder,
@@ -94,6 +196,7 @@ export default function CheckoutPage() {
 
       const res = await api.checkout(payload);
       setReceipt(res.order);
+      resetEmailVerification();
       clearCart();
     } catch (err) {
       setError(err.message);
@@ -288,6 +391,114 @@ export default function CheckoutPage() {
                     onChange={(e) => handleShippingChange('customer_email', e.target.value)}
                   />
                 </div>
+              </div>
+
+              {/* Per-Order Email Privacy Verification */}
+              <div
+                style={{
+                  background: isEmailVerified ? '#eef6f0' : 'var(--pg-cream)',
+                  border: `1px solid ${isEmailVerified ? '#b7d7c0' : 'var(--pg-border)'}`,
+                  borderRadius: 12,
+                  padding: 14,
+                  marginBottom: 16
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 10
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    {isEmailVerified ? (
+                      <CheckCircle2 size={18} color="#2f6d43" />
+                    ) : (
+                      <Mail size={18} color="var(--pg-olive-deep)" />
+                    )}
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 700 }}>
+                        {isEmailVerified
+                          ? 'Checkout Email Verified'
+                          : 'Email Privacy Verification (Required for Every Order)'}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--pg-muted)' }}>
+                        {isEmailVerified
+                          ? `${verifiedEmail} is verified for this purchase only.`
+                          : 'Verify your email with a one-time 6-digit code to protect your order history and identity.'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {!isEmailVerified && (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={handleSendOtp}
+                      disabled={sendingOtp || resendCooldown > 0}
+                    >
+                      <KeyRound size={14} />
+                      {sendingOtp
+                        ? 'Sending...'
+                        : resendCooldown > 0
+                        ? `Resend (${resendCooldown}s)`
+                        : verificationId
+                        ? 'Resend Code'
+                        : 'Send Verification Code'}
+                    </button>
+                  )}
+                </div>
+
+                {!isEmailVerified && verificationId && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                      marginTop: 12
+                    }}
+                  >
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      className="input-control"
+                      placeholder="Enter 6-digit code"
+                      value={verificationCode}
+                      onChange={(e) =>
+                        setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                      }
+                      style={{ width: 170, letterSpacing: '0.18em', fontWeight: 600 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={handleVerifyOtp}
+                      disabled={verifyingOtp || verificationCode.length !== 6}
+                    >
+                      {verifyingOtp ? 'Verifying...' : 'Verify Email'}
+                    </button>
+                  </div>
+                )}
+
+                {sandboxCode && !isEmailVerified && (
+                  <div style={{ marginTop: 8, fontSize: 12.5, color: 'var(--pg-olive-deep)' }}>
+                    Sandbox email preview code: <strong>{sandboxCode}</strong>
+                  </div>
+                )}
+                {otpNotice && (
+                  <div style={{ marginTop: 8, fontSize: 12.5, color: '#2f6d43', fontWeight: 600 }}>
+                    {otpNotice}
+                  </div>
+                )}
+                {otpError && (
+                  <div style={{ marginTop: 8, fontSize: 12.5, color: 'var(--pg-danger)', fontWeight: 600 }}>
+                    {otpError}
+                  </div>
+                )}
               </div>
 
               <div className="form-grid-2">
@@ -561,9 +772,18 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={submitting}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ width: '100%' }}
+              disabled={submitting || !isEmailVerified}
+            >
               <Lock size={16} />
-              {submitting ? 'Processing Payment...' : `Pay $${total.toFixed(2)} & Place Order`}
+              {submitting
+                ? 'Processing Payment...'
+                : !isEmailVerified
+                ? 'Verify Email to Place Order'
+                : `Pay $${total.toFixed(2)} & Place Order`}
             </button>
           </aside>
         </form>

@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
-
-const JWT_SECRET = process.env.JWT_SECRET || 'pureglow_dev_jwt_secret_2026_change_in_prod';
+const AdminModel = require('../models/Admin');
+const { JWT_SECRET, buildAdminUser } = require('../utils/authHelpers');
 
 function extractToken(req) {
   const authHeader = req.headers.authorization || '';
@@ -22,7 +22,7 @@ function requireAuth(req, res, next) {
   }
 }
 
-function requireAdminAuth(req, res, next) {
+async function requireAdminAuth(req, res, next) {
   const token = extractToken(req);
   if (!token) {
     return res.status(401).json({ error: 'Authentication required. Please log in as admin.' });
@@ -38,8 +38,16 @@ function requireAdminAuth(req, res, next) {
       return res.status(403).json({ error: 'Admin access required.' });
     }
 
-    req.admin = decoded;
-    req.user = decoded;
+    const admin = await AdminModel.findById(decoded.id);
+    if (!admin || (decoded.tokenVersion ?? 0) !== admin.token_version) {
+      return res.status(401).json({
+        error: 'Admin session has expired or credentials were updated. Please sign in again.'
+      });
+    }
+
+    const freshAdmin = buildAdminUser(admin);
+    req.admin = freshAdmin;
+    req.user = freshAdmin;
     return next();
   } catch (err) {
     return res.status(401).json({ error: 'Invalid or expired admin session token.' });

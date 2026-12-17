@@ -58,6 +58,15 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const updateSession = (token, nextUser) => {
+    if (token) {
+      persistToken(token);
+    }
+    if (nextUser) {
+      setUser(nextUser);
+    }
+  };
+
   const isAdmin = user?.accountType === 'admin';
   const admin = isAdmin ? user : null;
   const customer = user?.accountType === 'customer' ? user : null;
@@ -73,7 +82,8 @@ export function AuthProvider({ children }) {
         loading,
         login,
         register,
-        logout
+        logout,
+        updateSession
       }}
     >
       {children}

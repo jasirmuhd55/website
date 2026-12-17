@@ -46,6 +46,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ code, subtotal })
     }),
+  sendCheckoutEmailOtp: (email) =>
+    request('/orders/email-verification/send', {
+      method: 'POST',
+      body: JSON.stringify({ email })
+    }),
+  verifyCheckoutEmailOtp: (payload) =>
+    request('/orders/email-verification/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
   checkout: (payload) =>
     request('/orders/checkout', {
       method: 'POST',
@@ -87,9 +97,33 @@ export const api = {
       body: JSON.stringify({ email, password })
     }),
   adminMe: () => request('/admin/me'),
+  updateAdminAccount: (payload) =>
+    request('/admin/account', {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
   getAdminDashboard: () => request('/admin/dashboard'),
-  getAdminOrders: (status = 'all') =>
-    request(`/admin/orders?status=${encodeURIComponent(status)}`),
+  getAdminOrders: (statusOrFilters = 'all') => {
+    const filters =
+      typeof statusOrFilters === 'string' ? { status: statusOrFilters } : statusOrFilters || {};
+    const qs = new URLSearchParams();
+    if (filters.status) qs.set('status', filters.status);
+    if (filters.search) qs.set('search', filters.search);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/admin/orders${suffix}`);
+  },
+  getAdminOrderById: (id) => request(`/admin/orders/${id}`),
+  sendOrderToWhatsApp: (id, phone = '') =>
+    request(`/admin/orders/${id}/whatsapp`, {
+      method: 'POST',
+      body: JSON.stringify(phone ? { phone } : {})
+    }),
+  getAdminCustomers: (search = '') => {
+    const suffix = search ? `?search=${encodeURIComponent(search)}` : '';
+    return request(`/admin/customers${suffix}`);
+  },
+  getAdminCustomerOrders: (email) =>
+    request(`/admin/customers/${encodeURIComponent(email)}/orders`),
   updateOrderStatus: (id, order_status) =>
     request(`/admin/orders/${id}/status`, {
       method: 'PATCH',
