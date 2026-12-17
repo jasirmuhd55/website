@@ -56,19 +56,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
+  getPaymentConfig: () => request('/orders/payment-config'),
+  createRazorpayOrder: (payload) =>
+    request('/orders/razorpay/order', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
   checkout: (payload) =>
     request('/orders/checkout', {
       method: 'POST',
       body: JSON.stringify(payload)
-    }),
-  trackOrder: (orderNumber, email) =>
-    request(
-      `/orders/track?orderNumber=${encodeURIComponent(orderNumber)}&email=${encodeURIComponent(email)}`
-    ),
-  subscribeNewsletter: (email) =>
-    request('/admin/newsletter', {
-      method: 'POST',
-      body: JSON.stringify({ email })
     }),
 
   // Unified Auth (Customer & Admin)
@@ -171,5 +168,27 @@ export const api = {
     request(`/promos/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ is_active })
+    }),
+
+  // Customer Care settings
+  getCustomerCare: () => request('/settings/customer-care'),
+  getAdminCustomerCare: () => request('/admin/customer-care'),
+  updateCustomerCare: (payload) =>
+    request('/admin/customer-care', {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+
+  // WhatsApp auto-order alert settings
+  getWhatsAppSettings: () => request('/admin/whatsapp-settings'),
+  updateWhatsAppSettings: (payload) =>
+    request('/admin/whatsapp-settings', {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+  testWhatsAppAlert: (payload = {}) =>
+    request('/admin/whatsapp-settings/test', {
+      method: 'POST',
+      body: JSON.stringify(payload)
     })
 };

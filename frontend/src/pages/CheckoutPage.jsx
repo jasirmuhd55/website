@@ -10,8 +10,7 @@ import {
   ShieldCheck,
   Smartphone,
   Wallet,
-  ArrowLeft,
-  PackageCheck
+  ArrowLeft
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -28,6 +27,24 @@ function formatExpiry(value) {
   const digits = value.replace(/\D/g, '').slice(0, 4);
   if (digits.length >= 3) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
   return digits;
+}
+
+function loadRazorpayScript() {
+  if (window.Razorpay) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(Boolean(window.Razorpay)), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
 }
 
 export default function CheckoutPage() {
@@ -57,6 +74,11 @@ export default function CheckoutPage() {
     }));
   }, [customer]);
 
+  const [paymentConfig, setPaymentConfig] = useState({
+    loading: true,
+    provider: 'sandbox',
+    razorpayConfigured: false
+  });
   const [paymentMethod, setPaymentMethod] = useState('card');
   const [paymentForm, setPaymentForm] = useState({
     cardHolder: '',
@@ -65,6 +87,24 @@ export default function CheckoutPage() {
     cvv: '',
     upiId: ''
   });
+
+  useEffect(() => {
+    api
+      .getPaymentConfig()
+      .then((cfg) => {
+        setPaymentConfig({
+          loading: false,
+          provider: cfg.provider || 'sandbox',
+          razorpayConfigured: Boolean(cfg.razorpayConfigured)
+        });
+        if (cfg.razorpayConfigured) {
+          setPaymentMethod('razorpay');
+        }
+      })
+      .catch(() => {
+        setPaymentConfig({ loading: false, provider: 'sandbox', razorpayConfigured: false });
+      });
+  }, []);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -179,11 +219,73 @@ export default function CheckoutPage() {
     setSubmitting(true);
 
     try {
-      const payload = {
+      const basePayload = {
         items: items.map((i) => ({ productId: i.id, quantity: i.quantity })),
         shipping: shippingForm,
         promoCode: promo?.code || null,
-        verificationToken,
+        verificationToken
+      };
+
+      if (paymentConfig.razorpayConfigured) {
+        const sdkLoaded = await loadRazorpayScript();
+        if (!sdkLoaded || !window.Razorpay) {
+          throw new Error('Failed to load Razorpay Checkout. Please check your internet connection and try again.');
+        }
+
+        const rpOrder = await api.createRazorpayOrder(basePayload);
+
+        const options = {
+          key: rpOrder.keyId,
+          amount: rpOrder.amountInPaise,
+          currency: rpOrder.currency || 'INR',
+          name: 'PureGlow Beauty & Skincare',
+          description: `Order Payment (₹${Number(rpOrder.amount).toFixed(2)})`,
+          order_id: rpOrder.razorpayOrderId,
+          prefill: rpOrder.prefill,
+          theme: { color: '#4B5B40' },
+          modal: {
+            ondismiss: () => {
+              setSubmitting(false);
+              setError('Razorpay payment was cancelled before completion.');
+            }
+          },
+          handler: async (response) => {
+            try {
+              const res = await api.checkout({
+                ...basePayload,
+                payment: {
+                  method: 'razorpay',
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature
+                }
+              });
+              setReceipt(res.order);
+              resetEmailVerification();
+              clearCart();
+            } catch (verifyErr) {
+              setError(verifyErr.message);
+            } finally {
+              setSubmitting(false);
+            }
+          }
+        };
+
+        const rzp = new window.Razorpay(options);
+        rzp.on('payment.failed', (failureRes) => {
+          setSubmitting(false);
+          setError(
+            failureRes?.error?.description ||
+              failureRes?.error?.reason ||
+              'Razorpay payment failed. Please try again.'
+          );
+        });
+        rzp.open();
+        return;
+      }
+
+      const payload = {
+        ...basePayload,
         payment: {
           method: paymentMethod,
           cardHolder: paymentForm.cardHolder,
@@ -201,7 +303,9 @@ export default function CheckoutPage() {
     } catch (err) {
       setError(err.message);
     } finally {
-      setSubmitting(false);
+      if (!paymentConfig.razorpayConfigured) {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -267,7 +371,7 @@ export default function CheckoutPage() {
                       : ''}
                   </div>
                   <div>
-                    Total Paid: <strong>${Number(receipt.total_amount).toFixed(2)}</strong>
+                    Total Paid: <strong>₹{Number(receipt.total_amount).toFixed(2)}</strong>
                   </div>
                 </div>
               </div>
@@ -291,15 +395,12 @@ export default function CheckoutPage() {
                   <span>
                     {it.product_name} × {it.quantity}
                   </span>
-                  <strong>${Number(it.line_total).toFixed(2)}</strong>
+                  <strong>₹{Number(it.line_total).toFixed(2)}</strong>
                 </div>
               ))}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <Link to="/track-order" className="btn btn-outline">
-                <PackageCheck size={16} /> Track Order
-              </Link>
               <Link to="/" className="btn btn-primary">
                 Continue Shopping
               </Link>
@@ -597,112 +698,142 @@ export default function CheckoutPage() {
                   </h2>
                 </div>
                 <span style={{ fontSize: 12, color: 'var(--pg-success)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <ShieldCheck size={15} /> 256-bit Encrypted
+                  <ShieldCheck size={15} /> {paymentConfig.razorpayConfigured ? 'Razorpay Secured' : '256-bit Encrypted'}
                 </span>
               </div>
 
-              <div className="payment-tabs">
-                <button
-                  type="button"
-                  className={`payment-tab ${paymentMethod === 'card' ? 'active' : ''}`}
-                  onClick={() => setPaymentMethod('card')}
-                >
-                  <CreditCard size={16} /> Credit / Debit Card
-                </button>
-                <button
-                  type="button"
-                  className={`payment-tab ${paymentMethod === 'upi' ? 'active' : ''}`}
-                  onClick={() => setPaymentMethod('upi')}
-                >
-                  <Smartphone size={16} /> UPI Instant Pay
-                </button>
-                <button
-                  type="button"
-                  className={`payment-tab ${paymentMethod === 'wallet' ? 'active' : ''}`}
-                  onClick={() => setPaymentMethod('wallet')}
-                >
-                  <Wallet size={16} /> Express Wallet
-                </button>
-              </div>
-
-              {paymentMethod === 'card' && (
-                <div>
-                  <div className="field-group">
-                    <label>Cardholder Name *</label>
-                    <input
-                      className="input-control"
-                      required
-                      placeholder="Name on card"
-                      value={paymentForm.cardHolder}
-                      onChange={(e) => setPaymentForm({ ...paymentForm, cardHolder: e.target.value })}
-                    />
+              {paymentConfig.razorpayConfigured ? (
+                <div style={{ background: 'var(--pg-cream)', padding: 18, borderRadius: 12, fontSize: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 6 }}>
+                    <CreditCard size={18} color="var(--pg-olive-deep)" />
+                    Razorpay Secure Checkout (Cards · UPI · Netbanking · Wallets)
                   </div>
-                  <div className="field-group">
-                    <label>Card Number *</label>
-                    <input
-                      className="input-control"
-                      required
-                      placeholder="4242 4242 4242 4242"
-                      value={paymentForm.cardNumber}
-                      onChange={(e) =>
-                        setPaymentForm({ ...paymentForm, cardNumber: formatCardNumber(e.target.value) })
-                      }
-                    />
-                  </div>
-                  <div className="form-grid-2">
-                    <div className="field-group">
-                      <label>Expiry (MM/YY) *</label>
-                      <input
-                        className="input-control"
-                        required
-                        placeholder="12/28"
-                        value={paymentForm.expiry}
-                        onChange={(e) =>
-                          setPaymentForm({ ...paymentForm, expiry: formatExpiry(e.target.value) })
-                        }
-                      />
-                    </div>
-                    <div className="field-group">
-                      <label>CVV *</label>
-                      <input
-                        type="password"
-                        className="input-control"
-                        required
-                        maxLength={4}
-                        placeholder="123"
-                        value={paymentForm.cvv}
-                        onChange={(e) =>
-                          setPaymentForm({ ...paymentForm, cvv: e.target.value.replace(/\D/g, '').slice(0, 4) })
-                        }
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {paymentMethod === 'upi' && (
-                <div className="field-group">
-                  <label>UPI ID *</label>
-                  <input
-                    className="input-control"
-                    required
-                    placeholder="yourname@okaxis"
-                    value={paymentForm.upiId}
-                    onChange={(e) => setPaymentForm({ ...paymentForm, upiId: e.target.value })}
-                  />
-                  <span style={{ fontSize: 12, color: 'var(--pg-muted)' }}>
-                    Instant online authorization will be recorded for your order.
-                  </span>
-                </div>
-              )}
-
-              {paymentMethod === 'wallet' && (
-                <div style={{ background: 'var(--pg-cream)', padding: 16, borderRadius: 12, fontSize: 13.5 }}>
-                  <strong>PureGlow One-Click Express Wallet</strong>
-                  <p style={{ margin: '6px 0 0', color: 'var(--pg-muted)' }}>
-                    Your order will be authorized immediately via our integrated online payment processor upon confirmation.
+                  <p style={{ margin: 0, color: 'var(--pg-muted)', fontSize: 13.5 }}>
+                    Click <strong>Pay ₹{total.toFixed(2)} with Razorpay</strong> to open the Razorpay checkout popup and complete your payment using UPI (GPay, PhonePe, Paytm), Credit/Debit Card, Netbanking, or Wallet.
                   </p>
                 </div>
+              ) : (
+                <>
+                  {!paymentConfig.loading && (
+                    <div
+                      style={{
+                        background: '#fff8eb',
+                        border: '1px solid #eed9b0',
+                        borderRadius: 10,
+                        padding: '10px 14px',
+                        fontSize: 12.5,
+                        color: '#6b4e16',
+                        marginBottom: 14
+                      }}
+                    >
+                      Razorpay keys are not set in <code>backend/.env</code> yet, so checkout is running in local sandbox mode. Add <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> to enable live/test Razorpay Checkout.
+                    </div>
+                  )}
+
+                  <div className="payment-tabs">
+                    <button
+                      type="button"
+                      className={`payment-tab ${paymentMethod === 'card' ? 'active' : ''}`}
+                      onClick={() => setPaymentMethod('card')}
+                    >
+                      <CreditCard size={16} /> Credit / Debit Card
+                    </button>
+                    <button
+                      type="button"
+                      className={`payment-tab ${paymentMethod === 'upi' ? 'active' : ''}`}
+                      onClick={() => setPaymentMethod('upi')}
+                    >
+                      <Smartphone size={16} /> UPI Instant Pay
+                    </button>
+                    <button
+                      type="button"
+                      className={`payment-tab ${paymentMethod === 'wallet' ? 'active' : ''}`}
+                      onClick={() => setPaymentMethod('wallet')}
+                    >
+                      <Wallet size={16} /> Express Wallet
+                    </button>
+                  </div>
+
+                  {paymentMethod === 'card' && (
+                    <div>
+                      <div className="field-group">
+                        <label>Cardholder Name *</label>
+                        <input
+                          className="input-control"
+                          required
+                          placeholder="Name on card"
+                          value={paymentForm.cardHolder}
+                          onChange={(e) => setPaymentForm({ ...paymentForm, cardHolder: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-group">
+                        <label>Card Number *</label>
+                        <input
+                          className="input-control"
+                          required
+                          placeholder="4242 4242 4242 4242"
+                          value={paymentForm.cardNumber}
+                          onChange={(e) =>
+                            setPaymentForm({ ...paymentForm, cardNumber: formatCardNumber(e.target.value) })
+                          }
+                        />
+                      </div>
+                      <div className="form-grid-2">
+                        <div className="field-group">
+                          <label>Expiry (MM/YY) *</label>
+                          <input
+                            className="input-control"
+                            required
+                            placeholder="12/28"
+                            value={paymentForm.expiry}
+                            onChange={(e) =>
+                              setPaymentForm({ ...paymentForm, expiry: formatExpiry(e.target.value) })
+                            }
+                          />
+                        </div>
+                        <div className="field-group">
+                          <label>CVV *</label>
+                          <input
+                            type="password"
+                            className="input-control"
+                            required
+                            maxLength={4}
+                            placeholder="123"
+                            value={paymentForm.cvv}
+                            onChange={(e) =>
+                              setPaymentForm({ ...paymentForm, cvv: e.target.value.replace(/\D/g, '').slice(0, 4) })
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {paymentMethod === 'upi' && (
+                    <div className="field-group">
+                      <label>UPI ID *</label>
+                      <input
+                        className="input-control"
+                        required
+                        placeholder="yourname@okaxis"
+                        value={paymentForm.upiId}
+                        onChange={(e) => setPaymentForm({ ...paymentForm, upiId: e.target.value })}
+                      />
+                      <span style={{ fontSize: 12, color: 'var(--pg-muted)' }}>
+                        Instant online authorization will be recorded for your order.
+                      </span>
+                    </div>
+                  )}
+
+                  {paymentMethod === 'wallet' && (
+                    <div style={{ background: 'var(--pg-cream)', padding: 16, borderRadius: 12, fontSize: 13.5 }}>
+                      <strong>PureGlow One-Click Express Wallet</strong>
+                      <p style={{ margin: '6px 0 0', color: 'var(--pg-muted)' }}>
+                        Your order will be authorized immediately via our integrated online payment processor upon confirmation.
+                      </p>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -724,10 +855,10 @@ export default function CheckoutPage() {
                   <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 600, fontSize: 14 }}>{item.name}</div>
                     <div style={{ fontSize: 12, color: 'var(--pg-muted)' }}>
-                      Qty: {item.quantity} × ${Number(item.price).toFixed(2)}
+                      Qty: {item.quantity} × ₹{Number(item.price).toFixed(2)}
                     </div>
                   </div>
-                  <strong style={{ fontSize: 14 }}>${(item.price * item.quantity).toFixed(2)}</strong>
+                  <strong style={{ fontSize: 14 }}>₹{(item.price * item.quantity).toFixed(2)}</strong>
                 </div>
               ))}
             </div>
@@ -745,17 +876,17 @@ export default function CheckoutPage() {
             >
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--pg-muted)' }}>Subtotal</span>
-                <span>${subtotal.toFixed(2)}</span>
+                <span>₹{subtotal.toFixed(2)}</span>
               </div>
               {discount > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--pg-success)' }}>
                   <span>Promo ({promo?.code})</span>
-                  <span>-${discount.toFixed(2)}</span>
+                  <span>-₹{discount.toFixed(2)}</span>
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--pg-muted)' }}>Shipping</span>
-                <span>{shipping === 0 ? 'Free' : `$${shipping.toFixed(2)}`}</span>
+                <span>{shipping === 0 ? 'Free' : `₹${shipping.toFixed(2)}`}</span>
               </div>
               <div
                 style={{
@@ -768,7 +899,7 @@ export default function CheckoutPage() {
                 }}
               >
                 <span>Total to Pay</span>
-                <span>${total.toFixed(2)}</span>
+                <span>₹{total.toFixed(2)}</span>
               </div>
             </div>
 
@@ -783,7 +914,9 @@ export default function CheckoutPage() {
                 ? 'Processing Payment...'
                 : !isEmailVerified
                 ? 'Verify Email to Place Order'
-                : `Pay $${total.toFixed(2)} & Place Order`}
+                : paymentConfig.razorpayConfigured
+                ? `Pay ₹${total.toFixed(2)} with Razorpay`
+                : `Pay ₹${total.toFixed(2)} & Place Order`}
             </button>
           </aside>
         </form>

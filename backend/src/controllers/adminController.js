@@ -6,6 +6,7 @@ const ProductModel = require('../models/Product');
 const OrderModel = require('../models/Order');
 const PaymentModel = require('../models/Payment');
 const NewsletterModel = require('../models/Newsletter');
+const SiteSettingModel = require('../models/SiteSetting');
 const {
   EMAIL_RE,
   normalizeEmail,
@@ -16,7 +17,8 @@ const {
 const {
   buildWhatsAppShareUrl,
   formatOrderWhatsAppMessage,
-  sendAdminOrderWhatsApp
+  sendAdminOrderWhatsApp,
+  sendTestWhatsAppAlert
 } = require('../utils/whatsappService');
 
 const ALLOWED_ORDER_STATUSES = [
@@ -183,14 +185,17 @@ const adminController = {
 
   async getOrderById(req, res) {
     try {
-      const order = await OrderModel.findAdminDetailById(req.params.id);
+      const [order, waSettings] = await Promise.all([
+        OrderModel.findAdminDetailById(req.params.id),
+        SiteSettingModel.getWhatsAppSettings()
+      ]);
       if (!order) {
         return res.status(404).json({ error: 'Order not found.' });
       }
       return res.json({
         order: {
           ...order,
-          whatsapp_url: buildWhatsAppShareUrl(order),
+          whatsapp_url: buildWhatsAppShareUrl(order, waSettings.adminNumber),
           whatsapp_message: formatOrderWhatsAppMessage(order)
         }
       });
@@ -308,6 +313,91 @@ const adminController = {
       res.status(201).json({ message: 'Subscribed! Enjoy 15% off with code GLOW15.' });
     } catch (err) {
       res.status(500).json({ error: 'Failed to subscribe.' });
+    }
+  },
+
+  async getCustomerCare(_req, res) {
+    try {
+      const customerCare = await SiteSettingModel.getCustomerCare();
+      res.json({ customerCare });
+    } catch (err) {
+      console.error('Error fetching customer care settings:', err);
+      res.status(500).json({ error: 'Failed to load customer care details.' });
+    }
+  },
+
+  async updateCustomerCare(req, res) {
+    try {
+      const { email, phone } = req.body || {};
+      const cleanEmail = normalizeEmail(email);
+      const cleanPhone = String(phone || '').trim();
+
+      if (!cleanEmail || !EMAIL_RE.test(cleanEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid customer care email address.' });
+      }
+
+      const phoneDigits = cleanPhone.replace(/\D/g, '');
+      if (!cleanPhone || phoneDigits.length < 6 || cleanPhone.length > 40) {
+        return res.status(400).json({ error: 'Please enter a valid customer care phone number.' });
+      }
+
+      const customerCare = await SiteSettingModel.updateCustomerCare({
+        email: cleanEmail,
+        phone: cleanPhone
+      });
+
+      res.json({
+        message: 'Customer care email and phone number updated.',
+        customerCare
+      });
+    } catch (err) {
+      console.error('Error updating customer care settings:', err);
+      res.status(500).json({ error: 'Failed to update customer care details.' });
+    }
+  },
+
+  async getWhatsAppSettings(_req, res) {
+    try {
+      const settings = await SiteSettingModel.getWhatsAppSettingsForAdmin();
+      res.json({ settings });
+    } catch (err) {
+      console.error('Error fetching WhatsApp settings:', err);
+      res.status(500).json({ error: 'Failed to load WhatsApp settings.' });
+    }
+  },
+
+  async updateWhatsAppSettings(req, res) {
+    try {
+      const body = req.body || {};
+      const digits = String(body.adminNumber || '').replace(/\D/g, '');
+      if (digits && (digits.length < 7 || digits.length > 15)) {
+        return res.status(400).json({
+          error: 'Please enter a valid WhatsApp number with country code (7–15 digits, e.g. 919876543210).'
+        });
+      }
+
+      if (body.webhookUrl && !/^https?:\/\/.+/i.test(String(body.webhookUrl).trim())) {
+        return res.status(400).json({ error: 'Webhook URL must start with http:// or https://' });
+      }
+
+      const settings = await SiteSettingModel.updateWhatsAppSettings(body);
+      res.json({
+        message: 'WhatsApp order alert settings saved.',
+        settings
+      });
+    } catch (err) {
+      console.error('Error updating WhatsApp settings:', err);
+      res.status(500).json({ error: 'Failed to update WhatsApp settings.' });
+    }
+  },
+
+  async testWhatsAppAlert(req, res) {
+    try {
+      const result = await sendTestWhatsAppAlert(req.body?.adminNumber);
+      res.json(result);
+    } catch (err) {
+      console.error('Admin test WhatsApp error:', err);
+      res.status(500).json({ error: err.message || 'Failed to send test WhatsApp alert.' });
     }
   }
 };

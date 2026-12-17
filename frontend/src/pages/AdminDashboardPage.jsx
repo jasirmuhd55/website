@@ -5,15 +5,18 @@ import {
   Check,
   Copy,
   CreditCard,
-  DollarSign,
   Edit3,
   Eye,
   EyeOff,
+  Headphones,
+  IndianRupee,
   KeyRound,
   LogOut,
+  Mail,
   MapPin,
   MessageCircle,
   Package,
+  Phone,
   Plus,
   RefreshCw,
   Search,
@@ -116,6 +119,29 @@ export default function AdminDashboardPage() {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [savingAccount, setSavingAccount] = useState(false);
 
+  const [customerCareForm, setCustomerCareForm] = useState({
+    email: '',
+    phone: ''
+  });
+  const [savingCustomerCare, setSavingCustomerCare] = useState(false);
+
+  const [whatsappForm, setWhatsappForm] = useState({
+    autoEnabled: true,
+    adminNumber: '',
+    provider: 'auto',
+    phoneNumberId: '',
+    accessToken: '',
+    callmebotApiKey: '',
+    webhookUrl: '',
+    webhookToken: '',
+    hasAccessToken: false,
+    hasCallmebotApiKey: false,
+    hasWebhookToken: false
+  });
+  const [savingWhatsapp, setSavingWhatsapp] = useState(false);
+  const [testingWhatsapp, setTestingWhatsapp] = useState(false);
+  const [newOrderBanner, setNewOrderBanner] = useState(null);
+
   const notify = (text, type = 'success') => {
     setToast({ text, type });
     setTimeout(() => setToast({ type: '', text: '' }), 4000);
@@ -140,6 +166,16 @@ export default function AdminDashboardPage() {
         nextTotalOrders > knownOrderCountRef.current
       ) {
         const diff = nextTotalOrders - knownOrderCountRef.current;
+        const latestOrder = (ordRes.orders || [])[0] || (dashRes.recentOrders || [])[0] || null;
+        if (latestOrder) {
+          setNewOrderBanner({
+            id: latestOrder.id,
+            order_number: latestOrder.order_number,
+            customer_name: latestOrder.customer_name,
+            total_amount: latestOrder.total_amount,
+            count: diff
+          });
+        }
         notify(`${diff} new customer order${diff > 1 ? 's' : ''} received!`);
       }
       knownOrderCountRef.current = nextTotalOrders;
@@ -177,6 +213,43 @@ export default function AdminDashboardPage() {
       loadAllAdminData();
     }
   }, [admin, loadAllAdminData]);
+
+  useEffect(() => {
+    if (!admin) return;
+    api
+      .getAdminCustomerCare()
+      .then((res) => {
+        if (res?.customerCare) {
+          setCustomerCareForm({
+            email: res.customerCare.email || '',
+            phone: res.customerCare.phone || ''
+          });
+        }
+      })
+      .catch(() => {});
+
+    api
+      .getWhatsAppSettings()
+      .then((res) => {
+        if (res?.settings) {
+          setWhatsappForm((prev) => ({
+            ...prev,
+            autoEnabled: res.settings.autoEnabled !== false,
+            adminNumber: res.settings.adminNumber || '',
+            provider: res.settings.provider || 'auto',
+            phoneNumberId: res.settings.phoneNumberId || '',
+            webhookUrl: res.settings.webhookUrl || '',
+            hasAccessToken: Boolean(res.settings.hasAccessToken),
+            hasCallmebotApiKey: Boolean(res.settings.hasCallmebotApiKey),
+            hasWebhookToken: Boolean(res.settings.hasWebhookToken),
+            accessToken: '',
+            callmebotApiKey: '',
+            webhookToken: ''
+          }));
+        }
+      })
+      .catch(() => {});
+  }, [admin]);
 
   // Poll every 15 seconds so newly completed customer orders appear automatically
   useEffect(() => {
@@ -450,6 +523,93 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const handleUpdateCustomerCare = async (e) => {
+    e.preventDefault();
+    const cleanEmail = customerCareForm.email.trim();
+    const cleanPhone = customerCareForm.phone.trim();
+    if (!cleanEmail || !cleanPhone) {
+      notify('Please enter both a customer care email and phone number.', 'error');
+      return;
+    }
+
+    setSavingCustomerCare(true);
+    try {
+      const res = await api.updateCustomerCare({ email: cleanEmail, phone: cleanPhone });
+      if (res?.customerCare) {
+        setCustomerCareForm({
+          email: res.customerCare.email,
+          phone: res.customerCare.phone
+        });
+        window.dispatchEvent(
+          new CustomEvent('pureglow:customer-care-updated', { detail: res.customerCare })
+        );
+      }
+      notify(res?.message || 'Customer care contact updated.');
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setSavingCustomerCare(false);
+    }
+  };
+
+  const handleSaveWhatsAppSettings = async (e) => {
+    e.preventDefault();
+    setSavingWhatsapp(true);
+    try {
+      const payload = {
+        autoEnabled: whatsappForm.autoEnabled,
+        adminNumber: whatsappForm.adminNumber,
+        provider: whatsappForm.provider,
+        phoneNumberId: whatsappForm.phoneNumberId,
+        webhookUrl: whatsappForm.webhookUrl,
+        ...(whatsappForm.accessToken.trim() ? { accessToken: whatsappForm.accessToken.trim() } : {}),
+        ...(whatsappForm.callmebotApiKey.trim()
+          ? { callmebotApiKey: whatsappForm.callmebotApiKey.trim() }
+          : {}),
+        ...(whatsappForm.webhookToken.trim() ? { webhookToken: whatsappForm.webhookToken.trim() } : {})
+      };
+      const res = await api.updateWhatsAppSettings(payload);
+      if (res?.settings) {
+        setWhatsappForm((prev) => ({
+          ...prev,
+          autoEnabled: res.settings.autoEnabled !== false,
+          adminNumber: res.settings.adminNumber || '',
+          provider: res.settings.provider || 'auto',
+          phoneNumberId: res.settings.phoneNumberId || '',
+          webhookUrl: res.settings.webhookUrl || '',
+          hasAccessToken: Boolean(res.settings.hasAccessToken),
+          hasCallmebotApiKey: Boolean(res.settings.hasCallmebotApiKey),
+          hasWebhookToken: Boolean(res.settings.hasWebhookToken),
+          accessToken: '',
+          callmebotApiKey: '',
+          webhookToken: ''
+        }));
+      }
+      notify(res?.message || 'WhatsApp order alert settings saved.');
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setSavingWhatsapp(false);
+    }
+  };
+
+  const handleTestWhatsAppAlert = async () => {
+    setTestingWhatsapp(true);
+    try {
+      const res = await api.testWhatsAppAlert({ adminNumber: whatsappForm.adminNumber });
+      if (res.delivered) {
+        notify(`Test alert sent to WhatsApp via ${res.mode} (${res.recipient || 'configured target'})!`);
+      } else if (res.whatsappUrl) {
+        window.open(res.whatsappUrl, '_blank', 'noopener,noreferrer');
+        notify('Opened WhatsApp test link. Add a CallMeBot, Cloud API, or Webhook key for background auto-delivery.');
+      }
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setTestingWhatsapp(false);
+    }
+  };
+
   const stats = dashboard?.stats || {};
 
   return (
@@ -490,15 +650,63 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
+        {newOrderBanner && (
+          <div
+            style={{
+              marginBottom: 18,
+              padding: '12px 16px',
+              borderRadius: 12,
+              background: '#eef6f0',
+              border: '1px solid #b7d7c0',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10
+            }}
+          >
+            <div style={{ fontSize: 13.5, color: '#1b6e3a' }}>
+              <strong>New Order Received:</strong> {newOrderBanner.order_number} · {newOrderBanner.customer_name} (₹
+              {Number(newOrderBanner.total_amount || 0).toFixed(2)})
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ background: '#1b6e3a', borderColor: '#1b6e3a' }}
+                onClick={() => handleSendWhatsApp(newOrderBanner.id)}
+                disabled={sendingWhatsAppId === newOrderBanner.id}
+              >
+                <MessageCircle size={14} /> Send / Open in WhatsApp
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => openOrderDetail(newOrderBanner.id)}
+              >
+                <Eye size={14} /> View Order
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setNewOrderBanner(null)}
+                aria-label="Dismiss new order alert"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* KPI Cards */}
         <div className="kpi-grid">
           <div className="kpi-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--pg-sage)', fontSize: 13 }}>
               <span>Total Revenue</span>
-              <DollarSign size={18} />
+              <IndianRupee size={18} />
             </div>
             <div className="font-serif" style={{ fontSize: 32, fontWeight: 700, marginTop: 6 }}>
-              ${Number(stats.total_revenue || 0).toFixed(2)}
+              ₹{Number(stats.total_revenue || 0).toFixed(2)}
             </div>
           </div>
 
@@ -551,6 +759,12 @@ export default function AdminDashboardPage() {
             <button className={`filter-pill ${tab === 'promos' ? 'active' : ''}`} onClick={() => setTab('promos')}>
               Promo Codes ({promos.length})
             </button>
+            <button className={`filter-pill ${tab === 'customer-care' ? 'active' : ''}`} onClick={() => setTab('customer-care')}>
+              Customer Care
+            </button>
+            <button className={`filter-pill ${tab === 'whatsapp' ? 'active' : ''}`} onClick={() => setTab('whatsapp')}>
+              WhatsApp Alerts
+            </button>
             <button className={`filter-pill ${tab === 'account' ? 'active' : ''}`} onClick={() => setTab('account')}>
               Account &amp; Security
             </button>
@@ -571,8 +785,8 @@ export default function AdminDashboardPage() {
                 <tr>
                   <th>Product</th>
                   <th>Category</th>
-                  <th>Price ($)</th>
-                  <th>Original ($)</th>
+                  <th>Price (₹)</th>
+                  <th>Original (₹)</th>
                   <th>Quantity (Stock)</th>
                   <th>Visible</th>
                   <th>Actions</th>
@@ -798,7 +1012,7 @@ export default function AdminDashboardPage() {
                             <div key={it.id} style={{ fontSize: 12.5 }}>
                               {it.product_name} × <strong>{it.quantity}</strong>{' '}
                               <span style={{ color: 'var(--pg-muted)' }}>
-                                (${Number(it.line_total).toFixed(2)})
+                                (₹{Number(it.line_total).toFixed(2)})
                               </span>
                             </div>
                           ))}
@@ -812,7 +1026,7 @@ export default function AdminDashboardPage() {
                           </div>
                         </td>
                         <td>
-                          <strong>${Number(ord.total_amount).toFixed(2)}</strong>
+                          <strong>₹{Number(ord.total_amount).toFixed(2)}</strong>
                         </td>
                         <td>
                           <select
@@ -945,7 +1159,7 @@ export default function AdminDashboardPage() {
                           <strong>{cust.order_count}</strong>
                         </td>
                         <td>
-                          <strong>${Number(cust.total_spent || 0).toFixed(2)}</strong>
+                          <strong>₹{Number(cust.total_spent || 0).toFixed(2)}</strong>
                         </td>
                         <td style={{ fontSize: 12, color: 'var(--pg-muted)' }}>
                           {cust.last_order_at ? new Date(cust.last_order_at).toLocaleDateString() : '—'}
@@ -1063,9 +1277,9 @@ export default function AdminDashboardPage() {
                       <td>
                         {pr.discount_type === 'percent'
                           ? `${Number(pr.discount_value)}% OFF`
-                          : `$${Number(pr.discount_value).toFixed(2)} OFF`}
+                          : `₹${Number(pr.discount_value).toFixed(2)} OFF`}
                       </td>
-                      <td>${Number(pr.min_order_amount).toFixed(2)}</td>
+                      <td>₹{Number(pr.min_order_amount).toFixed(2)}</td>
                       <td>
                         <span className={`status-badge ${pr.is_active ? 'status-confirmed' : 'status-cancelled'}`}>
                           {pr.is_active ? 'Active' : 'Disabled'}
@@ -1111,7 +1325,7 @@ export default function AdminDashboardPage() {
                     onChange={(e) => setNewPromo({ ...newPromo, discount_type: e.target.value })}
                   >
                     <option value="percent">Percent (%)</option>
-                    <option value="fixed">Fixed ($)</option>
+                    <option value="fixed">Fixed (₹)</option>
                   </select>
                 </div>
                 <div className="field-group">
@@ -1128,7 +1342,7 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
               <div className="field-group">
-                <label>Minimum Order ($)</label>
+                <label>Minimum Order (₹)</label>
                 <input
                   type="number"
                   step="0.01"
@@ -1142,6 +1356,242 @@ export default function AdminDashboardPage() {
                 <Plus size={15} /> Create Promo Code
               </button>
             </form>
+          </div>
+        )}
+
+        {/* CUSTOMER CARE CONTACT TAB */}
+        {tab === 'customer-care' && (
+          <div className="split-layout">
+            <form onSubmit={handleUpdateCustomerCare} className="panel-card">
+              <h3 className="font-serif" style={{ fontSize: 24, margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Headphones size={20} /> Customer Care Contact Details
+              </h3>
+              <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--pg-muted)' }}>
+                Update the support email address and phone number displayed inside the storefront footer&apos;s Customer Care section. Changes take effect immediately.
+              </p>
+
+              <div className="field-group">
+                <label>Customer Care Email *</label>
+                <div style={{ position: 'relative' }}>
+                  <Mail
+                    size={15}
+                    style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--pg-muted)' }}
+                  />
+                  <input
+                    type="email"
+                    className="input-control"
+                    required
+                    placeholder="care@pureglow.com"
+                    value={customerCareForm.email}
+                    onChange={(e) => setCustomerCareForm({ ...customerCareForm, email: e.target.value })}
+                    style={{ paddingLeft: 36 }}
+                  />
+                </div>
+              </div>
+
+              <div className="field-group">
+                <label>Customer Care Phone Number *</label>
+                <div style={{ position: 'relative' }}>
+                  <Phone
+                    size={15}
+                    style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--pg-muted)' }}
+                  />
+                  <input
+                    type="tel"
+                    className="input-control"
+                    required
+                    placeholder="+91 98765 43210"
+                    value={customerCareForm.phone}
+                    onChange={(e) => setCustomerCareForm({ ...customerCareForm, phone: e.target.value })}
+                    style={{ paddingLeft: 36 }}
+                  />
+                </div>
+              </div>
+
+              <button type="submit" className="btn btn-primary btn-sm" disabled={savingCustomerCare}>
+                <Check size={15} /> {savingCustomerCare ? 'Saving...' : 'Save Customer Care Details'}
+              </button>
+            </form>
+
+            <div className="panel-card" style={{ alignSelf: 'start' }}>
+              <h3 className="font-serif" style={{ fontSize: 22, margin: '0 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Headphones size={18} style={{ color: 'var(--pg-sage)' }} /> Storefront Preview
+              </h3>
+              <p style={{ margin: '0 0 14px', fontSize: 13.5, color: 'var(--pg-muted)' }}>
+                This contact info appears directly under <strong>Customer Care</strong> in the website footer:
+              </p>
+              <div style={{ background: 'var(--pg-cream)', border: '1px solid var(--pg-border)', borderRadius: 12, padding: 16 }}>
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Customer Care</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13.5, color: 'var(--pg-muted)' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <Mail size={14} /> {customerCareForm.email || 'care@pureglow.com'}
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <Phone size={14} /> {customerCareForm.phone || '+91 98765 43210'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* WHATSAPP AUTO-ALERTS TAB */}
+        {tab === 'whatsapp' && (
+          <div className="split-layout">
+            <form onSubmit={handleSaveWhatsAppSettings} className="panel-card">
+              <h3 className="font-serif" style={{ fontSize: 24, margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <MessageCircle size={20} color="#1b6e3a" /> Automatic WhatsApp Order Alerts
+              </h3>
+              <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--pg-muted)' }}>
+                Automatically send full order details (customer info, delivery address, items, payment &amp; total) to your WhatsApp whenever a customer completes checkout.
+              </p>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16, fontSize: 14, fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={whatsappForm.autoEnabled}
+                  onChange={(e) => setWhatsappForm({ ...whatsappForm, autoEnabled: e.target.checked })}
+                />
+                Automatically send every new order to Admin WhatsApp
+              </label>
+
+              <div className="field-group">
+                <label>Admin WhatsApp Number (with country code, no +) *</label>
+                <input
+                  type="text"
+                  className="input-control"
+                  placeholder="919876543210"
+                  value={whatsappForm.adminNumber}
+                  onChange={(e) => setWhatsappForm({ ...whatsappForm, adminNumber: e.target.value })}
+                />
+              </div>
+
+              <div className="field-group">
+                <label>Delivery Method</label>
+                <select
+                  className="select-control"
+                  value={whatsappForm.provider}
+                  onChange={(e) => setWhatsappForm({ ...whatsappForm, provider: e.target.value })}
+                >
+                  <option value="auto">Auto (Cloud API → Webhook → CallMeBot → Link)</option>
+                  <option value="callmebot">CallMeBot (Free Personal WhatsApp)</option>
+                  <option value="cloud_api">Meta WhatsApp Cloud API</option>
+                  <option value="webhook">Custom Webhook (Twilio / n8n / WATI)</option>
+                  <option value="link">Manual WhatsApp Link Only</option>
+                </select>
+              </div>
+
+              {(whatsappForm.provider === 'auto' || whatsappForm.provider === 'callmebot') && (
+                <div className="field-group">
+                  <label>
+                    CallMeBot API Key {whatsappForm.hasCallmebotApiKey && <span style={{ color: 'var(--pg-success)' }}>(Saved)</span>}
+                  </label>
+                  <input
+                    type="password"
+                    className="input-control"
+                    placeholder={whatsappForm.hasCallmebotApiKey ? 'Saved — enter new key to replace' : 'Paste CallMeBot apikey'}
+                    value={whatsappForm.callmebotApiKey}
+                    onChange={(e) => setWhatsappForm({ ...whatsappForm, callmebotApiKey: e.target.value })}
+                  />
+                </div>
+              )}
+
+              {(whatsappForm.provider === 'auto' || whatsappForm.provider === 'cloud_api') && (
+                <div className="form-grid-2">
+                  <div className="field-group">
+                    <label>Meta Phone Number ID</label>
+                    <input
+                      type="text"
+                      className="input-control"
+                      placeholder="e.g. 123456789012345"
+                      value={whatsappForm.phoneNumberId}
+                      onChange={(e) => setWhatsappForm({ ...whatsappForm, phoneNumberId: e.target.value })}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label>
+                      Meta Access Token {whatsappForm.hasAccessToken && <span style={{ color: 'var(--pg-success)' }}>(Saved)</span>}
+                    </label>
+                    <input
+                      type="password"
+                      className="input-control"
+                      placeholder={whatsappForm.hasAccessToken ? 'Saved — enter new token to replace' : 'Bearer access token'}
+                      value={whatsappForm.accessToken}
+                      onChange={(e) => setWhatsappForm({ ...whatsappForm, accessToken: e.target.value })}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(whatsappForm.provider === 'auto' || whatsappForm.provider === 'webhook') && (
+                <div className="form-grid-2">
+                  <div className="field-group">
+                    <label>Webhook URL</label>
+                    <input
+                      type="url"
+                      className="input-control"
+                      placeholder="https://your-webhook-url"
+                      value={whatsappForm.webhookUrl}
+                      onChange={(e) => setWhatsappForm({ ...whatsappForm, webhookUrl: e.target.value })}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label>
+                      Webhook Bearer Token {whatsappForm.hasWebhookToken && <span style={{ color: 'var(--pg-success)' }}>(Saved)</span>}
+                    </label>
+                    <input
+                      type="password"
+                      className="input-control"
+                      placeholder={whatsappForm.hasWebhookToken ? 'Saved — enter new token to replace' : 'Optional bearer token'}
+                      value={whatsappForm.webhookToken}
+                      onChange={(e) => setWhatsappForm({ ...whatsappForm, webhookToken: e.target.value })}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 8 }}>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={savingWhatsapp}>
+                  <Check size={15} /> {savingWhatsapp ? 'Saving...' : 'Save WhatsApp Settings'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={handleTestWhatsAppAlert}
+                  disabled={testingWhatsapp}
+                >
+                  <MessageCircle size={15} /> {testingWhatsapp ? 'Testing...' : 'Send Test Alert'}
+                </button>
+              </div>
+            </form>
+
+            <div className="panel-card" style={{ alignSelf: 'start' }}>
+              <h3 className="font-serif" style={{ fontSize: 22, margin: '0 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <MessageCircle size={18} color="#1b6e3a" /> Quick Setup Guide
+              </h3>
+              <div style={{ fontSize: 13.5, lineHeight: 1.65, color: 'var(--pg-muted)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div>
+                  <strong>Option 1 — CallMeBot (Fastest for Personal WhatsApp):</strong>
+                  <ol style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                    <li>Save <code>+34 644 71 81 99</code> in your phone contacts.</li>
+                    <li>Send <code>I allow callmebot to send me messages</code> to that number on WhatsApp.</li>
+                    <li>Paste the API key it replies with into <strong>CallMeBot API Key</strong>, enter your WhatsApp number (e.g. <code>919876543210</code>), and click <strong>Save WhatsApp Settings</strong>.</li>
+                  </ol>
+                </div>
+                <div>
+                  <strong>Option 2 — Meta WhatsApp Cloud API:</strong>
+                  <p style={{ margin: '4px 0 0' }}>
+                    Enter your WhatsApp Business <strong>Phone Number ID</strong> and <strong>Access Token</strong> (or set them in <code>backend/.env</code>).
+                  </p>
+                </div>
+                <div>
+                  <strong>Option 3 — Webhook (Twilio / n8n / WATI):</strong>
+                  <p style={{ margin: '4px 0 0' }}>
+                    Every new order automatically posts JSON containing <code>to</code>, <code>message</code>, <code>orderNumber</code>, and full <code>order</code> details to your Webhook URL.
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1322,7 +1772,7 @@ export default function AdminDashboardPage() {
 
               <div className="form-grid-2">
                 <div className="field-group">
-                  <label>Selling Price ($) *</label>
+                  <label>Selling Price (₹) *</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1334,7 +1784,7 @@ export default function AdminDashboardPage() {
                   />
                 </div>
                 <div className="field-group">
-                  <label>Original Compare-At Price ($)</label>
+                  <label>Original Compare-At Price (₹)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1556,7 +2006,7 @@ export default function AdminDashboardPage() {
                       }}
                     >
                       <span>
-                        {selectedOrder.customer_profile.total_orders} order(s) · $
+                        {selectedOrder.customer_profile.total_orders} order(s) · ₹
                         {Number(selectedOrder.customer_profile.lifetime_spend || 0).toFixed(2)} spent
                       </span>
                       <button
@@ -1620,14 +2070,14 @@ export default function AdminDashboardPage() {
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span style={{ color: 'var(--pg-muted)' }}>Subtotal</span>
-                      <span>${Number(selectedOrder.subtotal).toFixed(2)}</span>
+                      <span>₹{Number(selectedOrder.subtotal).toFixed(2)}</span>
                     </div>
                     {Number(selectedOrder.discount_amount) > 0 && (
                       <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--pg-success)' }}>
                         <span>
                           Discount {selectedOrder.promo_code ? `(${selectedOrder.promo_code})` : ''}
                         </span>
-                        <span>-${Number(selectedOrder.discount_amount).toFixed(2)}</span>
+                        <span>-₹{Number(selectedOrder.discount_amount).toFixed(2)}</span>
                       </div>
                     )}
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -1635,7 +2085,7 @@ export default function AdminDashboardPage() {
                       <span>
                         {Number(selectedOrder.shipping_amount) === 0
                           ? 'Free'
-                          : `$${Number(selectedOrder.shipping_amount).toFixed(2)}`}
+                          : `₹${Number(selectedOrder.shipping_amount).toFixed(2)}`}
                       </span>
                     </div>
                     <div
@@ -1649,7 +2099,7 @@ export default function AdminDashboardPage() {
                       }}
                     >
                       <span>Total Paid</span>
-                      <span>${Number(selectedOrder.total_amount).toFixed(2)}</span>
+                      <span>₹{Number(selectedOrder.total_amount).toFixed(2)}</span>
                     </div>
                   </div>
                 </div>
@@ -1690,12 +2140,12 @@ export default function AdminDashboardPage() {
                         {item.sku || '—'}
                         {item.size_label ? ` · ${item.size_label}` : ''}
                       </td>
-                      <td>${Number(item.unit_price).toFixed(2)}</td>
+                      <td>₹{Number(item.unit_price).toFixed(2)}</td>
                       <td>
                         <strong>{item.quantity}</strong>
                       </td>
                       <td>
-                        <strong>${Number(item.line_total).toFixed(2)}</strong>
+                        <strong>₹{Number(item.line_total).toFixed(2)}</strong>
                       </td>
                     </tr>
                   ))}
@@ -1723,7 +2173,7 @@ export default function AdminDashboardPage() {
                   <MessageCircle size={16} /> WhatsApp Order Details
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--pg-muted)', marginTop: 2 }}>
-                  Send this order summary to your admin WhatsApp (uses <code>ADMIN_WHATSAPP_NUMBER</code> by default, or enter a number below).
+                  Send this order summary to your admin WhatsApp (uses your configured Admin WhatsApp Alerts number by default, or enter another number below).
                 </div>
               </div>
 
@@ -1802,7 +2252,7 @@ export default function AdminDashboardPage() {
               <div className="kpi-card">
                 <div style={{ fontSize: 12, color: 'var(--pg-sage)' }}>Total Spent</div>
                 <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
-                  ${Number(selectedCustomerDetail.customer.total_spent || 0).toFixed(2)}
+                  ₹{Number(selectedCustomerDetail.customer.total_spent || 0).toFixed(2)}
                 </div>
               </div>
             </div>
@@ -1846,7 +2296,7 @@ export default function AdminDashboardPage() {
                           {ord.items?.map((it) => `${it.product_name} × ${it.quantity}`).join(', ')}
                         </td>
                         <td>
-                          <strong>${Number(ord.total_amount).toFixed(2)}</strong>
+                          <strong>₹{Number(ord.total_amount).toFixed(2)}</strong>
                         </td>
                         <td>
                           <span className={`status-badge status-${ord.order_status}`}>{ord.order_status}</span>
@@ -1890,7 +2340,7 @@ export default function AdminDashboardPage() {
                   <MessageCircle size={16} /> WhatsApp Order Details
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--pg-muted)', marginTop: 2 }}>
-                  Send this order summary to your admin WhatsApp (uses <code>ADMIN_WHATSAPP_NUMBER</code> by default, or enter a number below).
+                  Send this order summary to your admin WhatsApp (uses your configured Admin WhatsApp Alerts number by default, or enter another number below).
                 </div>
               </div>
 

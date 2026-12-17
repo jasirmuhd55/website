@@ -38,10 +38,10 @@ export default function ProductModal({ product, onClose }) {
             </h2>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <strong style={{ fontSize: 22 }}>${Number(product.price).toFixed(2)}</strong>
+              <strong style={{ fontSize: 22 }}>₹{Number(product.price).toFixed(2)}</strong>
               {product.compare_at_price && Number(product.compare_at_price) > Number(product.price) && (
                 <span style={{ textDecoration: 'line-through', color: 'var(--pg-muted)' }}>
-                  ${Number(product.compare_at_price).toFixed(2)}
+                  ₹{Number(product.compare_at_price).toFixed(2)}
                 </span>
               )}
               <span className="rating-pill" style={{ marginLeft: 'auto' }}>

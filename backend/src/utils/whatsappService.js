@@ -1,6 +1,8 @@
+const SiteSettingModel = require('../models/SiteSetting');
+
 /**
  * Formats and delivers complete order details to the admin's WhatsApp
- * via Meta WhatsApp Cloud API, a custom webhook, or a pre-filled wa.me link.
+ * via Meta WhatsApp Cloud API, CallMeBot, a custom webhook, or a pre-filled wa.me link.
  */
 
 function normalizeWhatsAppNumber(phone) {
@@ -10,7 +12,7 @@ function normalizeWhatsAppNumber(phone) {
 function formatOrderWhatsAppMessage(order) {
   const itemLines = (order.items || []).map(
     (it, idx) =>
-      `${idx + 1}. ${it.product_name}${it.size_label ? ` (${it.size_label})` : ''} x ${it.quantity} = $${Number(
+      `${idx + 1}. ${it.product_name}${it.size_label ? ` (${it.size_label})` : ''} x ${it.quantity} = ₹${Number(
         it.line_total
       ).toFixed(2)}`
   );
@@ -50,12 +52,12 @@ function formatOrderWhatsAppMessage(order) {
     ...(itemLines.length ? itemLines : ['(No items)']),
     '',
     '*Order Summary*',
-    `Subtotal: $${Number(order.subtotal || 0).toFixed(2)}`,
+    `Subtotal: ₹${Number(order.subtotal || 0).toFixed(2)}`,
     ...(Number(order.discount_amount || 0) > 0
-      ? [`Discount${order.promo_code ? ` (${order.promo_code})` : ''}: -$${Number(order.discount_amount).toFixed(2)}`]
+      ? [`Discount${order.promo_code ? ` (${order.promo_code})` : ''}: -₹${Number(order.discount_amount).toFixed(2)}`]
       : []),
-    `Shipping: ${Number(order.shipping_amount || 0) === 0 ? 'Free' : `$${Number(order.shipping_amount).toFixed(2)}`}`,
-    `*Total Paid: $${Number(order.total_amount || 0).toFixed(2)}*`,
+    `Shipping: ${Number(order.shipping_amount || 0) === 0 ? 'Free' : `₹${Number(order.shipping_amount).toFixed(2)}`}`,
+    `*Total Paid: ₹${Number(order.total_amount || 0).toFixed(2)}*`,
     `Payment: ${paymentLabel}`,
     `Txn ID: ${txnId}`
   ];
@@ -63,86 +65,173 @@ function formatOrderWhatsAppMessage(order) {
   return lines.join('\n');
 }
 
-function buildWhatsAppShareUrl(order, recipientNumber = process.env.ADMIN_WHATSAPP_NUMBER) {
+function buildWhatsAppShareUrlFromMessage(message, recipientNumber = process.env.ADMIN_WHATSAPP_NUMBER) {
   const digits = normalizeWhatsAppNumber(recipientNumber);
-  const text = encodeURIComponent(formatOrderWhatsAppMessage(order));
+  const text = encodeURIComponent(message);
   return digits ? `https://wa.me/${digits}?text=${text}` : `https://wa.me/?text=${text}`;
 }
 
-async function sendAdminOrderWhatsApp(order, overrideNumber = null) {
-  const recipient = normalizeWhatsAppNumber(overrideNumber || process.env.ADMIN_WHATSAPP_NUMBER);
-  const message = formatOrderWhatsAppMessage(order);
-  const whatsappUrl = buildWhatsAppShareUrl(order, recipient);
+function buildWhatsAppShareUrl(order, recipientNumber = process.env.ADMIN_WHATSAPP_NUMBER) {
+  return buildWhatsAppShareUrlFromMessage(formatOrderWhatsAppMessage(order), recipientNumber);
+}
 
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+async function sendViaCloudApi({ recipient, message, phoneNumberId, accessToken }) {
+  const endpoint = `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      to: recipient,
+      type: 'text',
+      text: { body: message }
+    }),
+    signal: AbortSignal.timeout(8000)
+  });
 
-  // 1. Meta WhatsApp Cloud API (automated server-side delivery)
-  if (phoneNumberId && accessToken && recipient) {
-    const endpoint = `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        messaging_product: 'whatsapp',
-        to: recipient,
-        type: 'text',
-        text: { body: message }
-      })
-    });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error?.message || `WhatsApp Cloud API error (${res.status})`);
+  }
 
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.error?.message || `WhatsApp Cloud API error (${res.status})`);
+  return {
+    delivered: true,
+    mode: 'cloud_api',
+    recipient,
+    messageId: data.messages?.[0]?.id || null
+  };
+}
+
+async function sendViaCallMeBot({ recipient, message, apiKey }) {
+  const endpoint = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(
+    recipient
+  )}&text=${encodeURIComponent(message)}&apikey=${encodeURIComponent(apiKey)}`;
+
+  const res = await fetch(endpoint, {
+    method: 'GET',
+    signal: AbortSignal.timeout(8000)
+  });
+
+  const bodyText = await res.text().catch(() => '');
+  if (!res.ok || /error|invalid|not registered/i.test(bodyText)) {
+    throw new Error(bodyText.trim() || `CallMeBot error (${res.status})`);
+  }
+
+  return {
+    delivered: true,
+    mode: 'callmebot',
+    recipient
+  };
+}
+
+async function sendViaWebhook({ recipient, message, webhookUrl, webhookToken, order }) {
+  const res = await fetch(webhookUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(webhookToken ? { Authorization: `Bearer ${webhookToken}` } : {})
+    },
+    body: JSON.stringify({
+      to: recipient || null,
+      message,
+      orderNumber: order?.order_number || null,
+      order: order || null
+    }),
+    signal: AbortSignal.timeout(8000)
+  });
+
+  if (!res.ok) {
+    throw new Error(`WhatsApp webhook failed (${res.status})`);
+  }
+
+  return {
+    delivered: true,
+    mode: 'webhook',
+    recipient: recipient || null
+  };
+}
+
+async function deliverWhatsAppMessage({ message, recipient, config, order = null, logLabel = 'Notification' }) {
+  const whatsappUrl = buildWhatsAppShareUrlFromMessage(message, recipient);
+  const provider = config.provider || 'auto';
+
+  const canCloudApi = Boolean(config.phoneNumberId && config.accessToken && recipient);
+  const canWebhook = Boolean(config.webhookUrl);
+  const canCallMeBot = Boolean(config.callmebotApiKey && recipient);
+
+  if (provider === 'cloud_api') {
+    if (!canCloudApi) {
+      throw new Error('Meta WhatsApp Cloud API requires Admin WhatsApp Number, Phone Number ID, and Access Token.');
     }
-
-    return {
-      delivered: true,
-      mode: 'cloud_api',
+    const result = await sendViaCloudApi({
       recipient,
-      messageId: data.messages?.[0]?.id || null,
       message,
-      whatsappUrl
-    };
-  }
-
-  // 2. Custom WhatsApp Webhook (e.g. Twilio / n8n / WATI bridge)
-  const webhookUrl = process.env.WHATSAPP_WEBHOOK_URL;
-  if (webhookUrl) {
-    const res = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(process.env.WHATSAPP_WEBHOOK_TOKEN
-          ? { Authorization: `Bearer ${process.env.WHATSAPP_WEBHOOK_TOKEN}` }
-          : {})
-      },
-      body: JSON.stringify({
-        to: recipient || null,
-        message,
-        orderNumber: order.order_number,
-        order
-      })
+      phoneNumberId: config.phoneNumberId,
+      accessToken: config.accessToken
     });
-
-    if (!res.ok) {
-      throw new Error(`WhatsApp webhook failed (${res.status})`);
-    }
-
-    return {
-      delivered: true,
-      mode: 'webhook',
-      recipient: recipient || null,
-      message,
-      whatsappUrl
-    };
+    return { ...result, message, whatsappUrl };
   }
 
-  // 3. Fallback: Click-to-Chat link + sandbox console log
-  console.log(`[WHATSAPP SANDBOX] Order ${order.order_number} formatted for WhatsApp:\n${message}`);
+  if (provider === 'callmebot') {
+    if (!canCallMeBot) {
+      throw new Error('CallMeBot requires Admin WhatsApp Number and CallMeBot API Key.');
+    }
+    const result = await sendViaCallMeBot({
+      recipient,
+      message,
+      apiKey: config.callmebotApiKey
+    });
+    return { ...result, message, whatsappUrl };
+  }
+
+  if (provider === 'webhook') {
+    if (!canWebhook) {
+      throw new Error('Custom Webhook provider requires a Webhook URL.');
+    }
+    const result = await sendViaWebhook({
+      recipient,
+      message,
+      webhookUrl: config.webhookUrl,
+      webhookToken: config.webhookToken,
+      order
+    });
+    return { ...result, message, whatsappUrl };
+  }
+
+  if (provider === 'auto') {
+    if (canCloudApi) {
+      const result = await sendViaCloudApi({
+        recipient,
+        message,
+        phoneNumberId: config.phoneNumberId,
+        accessToken: config.accessToken
+      });
+      return { ...result, message, whatsappUrl };
+    }
+    if (canWebhook) {
+      const result = await sendViaWebhook({
+        recipient,
+        message,
+        webhookUrl: config.webhookUrl,
+        webhookToken: config.webhookToken,
+        order
+      });
+      return { ...result, message, whatsappUrl };
+    }
+    if (canCallMeBot) {
+      const result = await sendViaCallMeBot({
+        recipient,
+        message,
+        apiKey: config.callmebotApiKey
+      });
+      return { ...result, message, whatsappUrl };
+    }
+  }
+
+  console.log(`[WHATSAPP SANDBOX] ${logLabel} formatted for WhatsApp:\n${message}`);
   return {
     delivered: false,
     mode: 'link',
@@ -152,9 +241,45 @@ async function sendAdminOrderWhatsApp(order, overrideNumber = null) {
   };
 }
 
+async function sendAdminOrderWhatsApp(order, overrideNumber = null, { onlyIfAutoEnabled = false } = {}) {
+  const config = await SiteSettingModel.getWhatsAppSettings();
+  if (onlyIfAutoEnabled && !config.autoEnabled) {
+    return { skipped: true, reason: 'disabled' };
+  }
+
+  const recipient = normalizeWhatsAppNumber(overrideNumber || config.adminNumber);
+  const message = formatOrderWhatsAppMessage(order);
+
+  return deliverWhatsAppMessage({
+    message,
+    recipient,
+    config,
+    order,
+    logLabel: `Order ${order.order_number}`
+  });
+}
+
+async function sendTestWhatsAppAlert(overrideNumber = null) {
+  const config = await SiteSettingModel.getWhatsAppSettings();
+  const recipient = normalizeWhatsAppNumber(overrideNumber || config.adminNumber);
+  const message = [
+    '*PureGlow WhatsApp Alert Test*',
+    'Your store is ready to automatically send new customer order details to this WhatsApp number.',
+    `Time: ${new Date().toLocaleString()}`
+  ].join('\n');
+
+  return deliverWhatsAppMessage({
+    message,
+    recipient,
+    config,
+    logLabel: 'Test Alert'
+  });
+}
+
 module.exports = {
   normalizeWhatsAppNumber,
   formatOrderWhatsAppMessage,
   buildWhatsAppShareUrl,
-  sendAdminOrderWhatsApp
+  sendAdminOrderWhatsApp,
+  sendTestWhatsAppAlert
 };

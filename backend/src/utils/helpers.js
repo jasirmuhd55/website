@@ -32,7 +32,7 @@ function generateTransactionId(method) {
 }
 
 function computeShipping(subtotalAfterDiscount) {
-  // Free shipping on orders $50+ (matching storefront banner)
+  // Free shipping on orders ₹50+ (matching storefront banner)
   if (subtotalAfterDiscount <= 0) return 0;
   return subtotalAfterDiscount >= 50 ? 0 : 5.99;
 }

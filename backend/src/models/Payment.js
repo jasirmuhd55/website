@@ -19,7 +19,7 @@ const PaymentModel = {
         card_last4: data.card_last4,
         upi_id: data.upi_id,
         amount: data.amount,
-        currency: 'USD',
+        currency: 'INR',
         status: 'succeeded',
         gateway_response: data.gateway_response
       }

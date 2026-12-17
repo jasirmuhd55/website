@@ -30,8 +30,6 @@ PureGlow combines a warm, editorial beauty storefront with live inventory tracki
   - Slide-over cart drawer with live stock limits, automatic free shipping on orders **\$50+** (\$5.99 flat shipping below \$50), and server-validated promo codes.
 - **Checkout & Online Payment (`/checkout`)**
   - Collects full shipping address and processes online payments (`Card`, `UPI`, or `Wallet`) inside an atomic MySQL transaction (`SELECT ... FOR UPDATE`), deducting inventory and generating an order number (`PG-YYYYMMDD-XXXX`) and payment receipt.
-- **Order Tracking (`/track-order`)**
-  - Customers can look up order fulfillment status, payment status, and itemized order details by Order Number and Email.
 - **Customer & Admin Authentication (`/login`)**
   - Unified authentication supporting customer registration/login and admin login with JWT tokens and `bcryptjs` password hashing.
 - **Admin Dashboard (`/admin`)**
@@ -107,7 +105,7 @@ PureGlow combines a warm, editorial beauty storefront with live inventory tracki
     │   ├── api/client.js         # Fetch API client
     │   ├── components/           # Navbar, CartDrawer, ProductCard, ProductModal, Footer
     │   ├── context/              # AuthContext & CartContext
-    │   ├── pages/                # HomePage, CheckoutPage, OrderTrackingPage, LoginPage, AdminDashboardPage
+    │   ├── pages/                # HomePage, CheckoutPage, LoginPage, AdminDashboardPage
     │   ├── styles/theme.css      # PureGlow design tokens & layout styles
     │   ├── App.jsx
     │   └── main.jsx
@@ -198,7 +196,8 @@ Configured in `backend/.env` (see `backend/.env.example`):
 | `ADMIN_NAME` | `PureGlow Admin` | Default seeded admin display name |
 | `ADMIN_EMAIL` | `admin@pureglow.com` | Default seeded admin email |
 | `ADMIN_PASSWORD` | `Admin@12345` | Default seeded admin password |
-| `STRIPE_SECRET_KEY` | *(empty)* | Optional Stripe key (leave blank for built-in sandbox payment gateway) |
+| `RAZORPAY_KEY_ID` | *(empty)* | Razorpay Key ID (leave blank for built-in sandbox payment fallback) |
+| `RAZORPAY_KEY_SECRET` | *(empty)* | Razorpay Key Secret for server-side order creation & signature verification |
 | `CLOUDINARY_CLOUD_NAME` | *(empty)* | Cloudinary cloud name for product image uploads |
 | `CLOUDINARY_API_KEY` | *(empty)* | Cloudinary API key |
 | `CLOUDINARY_API_SECRET` | *(empty)* | Cloudinary API secret |
@@ -229,7 +228,6 @@ Configured in `backend/.env` (see `backend/.env.example`):
 | --- | --- |
 | `/` | Storefront home & catalog |
 | `/checkout` | Shipping address & online payment checkout |
-| `/track-order` | Order lookup by Order Number & Email |
 | `/login` | Customer & Admin login / registration (`/admin/login` redirects here) |
 | `/admin` | Admin inventory, orders & promo dashboard |
 
@@ -243,8 +241,9 @@ Configured in `backend/.env` (see `backend/.env.example`):
 - `GET /api/products` — List/filter/sort products
 - `GET /api/products/:idOrSlug` — Get single product details
 - `POST /api/promos/validate` — Validate a promo code against cart subtotal
-- `POST /api/orders/checkout` — Place order & process payment atomically
-- `GET /api/orders/track` — Track an order by order number & email
+- `GET /api/orders/payment-config` — Get active payment gateway config (Razorpay / sandbox)
+- `POST /api/orders/razorpay/order` — Create a server-validated Razorpay order in INR
+- `POST /api/orders/checkout` — Place order & verify/record payment atomically
 - `POST /api/admin/newsletter` — Subscribe to newsletter
 - `POST /api/auth/register` — Register a customer account
 - `POST /api/auth/login` — Customer/admin login

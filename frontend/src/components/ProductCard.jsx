@@ -43,9 +43,9 @@ export default function ProductCard({ product, onQuickView }) {
 
         <div className="product-price-row">
           <div className="price-group">
-            <span className="price-now">${Number(product.price).toFixed(2)}</span>
+            <span className="price-now">₹{Number(product.price).toFixed(2)}</span>
             {product.compare_at_price && Number(product.compare_at_price) > Number(product.price) && (
-              <span className="price-old">${Number(product.compare_at_price).toFixed(2)}</span>
+              <span className="price-old">₹{Number(product.compare_at_price).toFixed(2)}</span>
             )}
           </div>
           <span className="rating-pill">

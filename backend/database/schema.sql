@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS payments (
   card_last4 VARCHAR(4) DEFAULT NULL,
   upi_id VARCHAR(120) DEFAULT NULL,
   amount DECIMAL(10, 2) NOT NULL,
-  currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+  currency VARCHAR(10) NOT NULL DEFAULT 'INR',
   status ENUM('pending', 'succeeded', 'failed', 'refunded') NOT NULL DEFAULT 'succeeded',
   gateway_response JSON DEFAULT NULL,
   paid_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -151,6 +151,13 @@ CREATE TABLE IF NOT EXISTS order_email_verifications (
   consumed_at DATETIME DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_order_email_verifications_email_created (email, created_at)
+);
+
+-- 10. Site settings table (editable from Admin panel)
+CREATE TABLE IF NOT EXISTS site_settings (
+  setting_key VARCHAR(80) PRIMARY KEY,
+  setting_value TEXT NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
 -- Seed Categories
@@ -236,3 +243,9 @@ INSERT INTO promo_codes (code, discount_type, discount_value, min_order_amount, 
 ('GLOW40', 'percent', 40.00, 100.00, 1),
 ('WELCOME10', 'fixed', 10.00, 35.00, 1)
 ON DUPLICATE KEY UPDATE discount_value = VALUES(discount_value), is_active = VALUES(is_active);
+
+-- Seed Default Customer Care Settings (only inserts if missing)
+INSERT INTO site_settings (setting_key, setting_value) VALUES
+('customer_care_email', 'care@pureglow.com'),
+('customer_care_phone', '+91 98765 43210')
+ON DUPLICATE KEY UPDATE setting_value = setting_value;

@@ -30,10 +30,6 @@ export default function Navbar({ onSearchSubmit }) {
 
   return (
     <>
-      <div className="promo-bar">
-        Free Shipping on Orders Above <strong>$50</strong> &nbsp;|&nbsp; Get <strong>15% Off</strong> — Use Code:{' '}
-        <strong>GLOW15</strong>
-      </div>
       <header className="navbar">
         <div className="container navbar-inner">
           <Link to="/" className="brand-logo">
@@ -53,7 +49,6 @@ export default function Navbar({ onSearchSubmit }) {
             <a href="/#shop-catalog">Shop</a>
             <a href="/#beauty-story">About</a>
             <a href="/#beauty-blog">Blog</a>
-            <NavLink to="/track-order">Track Order</NavLink>
             <NavLink to="/checkout">Checkout</NavLink>
           </nav>
 
@@ -84,10 +79,10 @@ export default function Navbar({ onSearchSubmit }) {
               </button>
             )}
 
-            <Link to="/track-order" className="icon-btn" title="Saved wishlist & track order" aria-label="Wishlist">
+            <a href="/#shop-catalog" className="icon-btn" title="Saved wishlist" aria-label="Wishlist">
               <Heart size={18} />
               {wishlist.length > 0 && <span className="badge-count">{wishlist.length}</span>}
-            </Link>
+            </a>
 
             <button
               type="button"
@@ -107,10 +102,10 @@ export default function Navbar({ onSearchSubmit }) {
                     <span>Admin Panel</span>
                   </Link>
                 ) : (
-                  <Link to="/track-order" className="nav-login-btn nav-login-btn-active" title={`Signed in as ${user.email}`}>
+                  <span className="nav-login-btn nav-login-btn-active" title={`Signed in as ${user.email}`}>
                     <User size={15} />
                     <span>{firstName || 'Account'}</span>
-                  </Link>
+                  </span>
                 )}
                 <button
                   type="button"

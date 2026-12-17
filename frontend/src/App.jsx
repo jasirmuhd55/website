@@ -7,7 +7,6 @@ import CartDrawer from './components/CartDrawer';
 import Footer from './components/Footer';
 import HomePage from './pages/HomePage';
 import CheckoutPage from './pages/CheckoutPage';
-import OrderTrackingPage from './pages/OrderTrackingPage';
 import LoginPage from './pages/LoginPage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 
@@ -32,7 +31,6 @@ function AppShell() {
         <Routes>
           <Route path="/" element={<HomePage externalSearch={navSearch} />} />
           <Route path="/checkout" element={<CheckoutPage />} />
-          <Route path="/track-order" element={<OrderTrackingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/admin/login" element={<Navigate to="/login" replace />} />
           <Route path="/admin" element={<AdminDashboardPage />} />

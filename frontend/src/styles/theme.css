@@ -832,48 +832,7 @@ img {
   flex-shrink: 0;
 }
 
-/* Newsletter & Footer */
-.newsletter-bar {
-  background: var(--pg-olive-deep);
-  color: #fff;
-  padding: 28px 0;
-}
-
-.newsletter-inner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 20px;
-}
-
-.newsletter-form {
-  display: flex;
-  background: #fff;
-  border-radius: var(--radius-pill);
-  padding: 4px;
-  min-width: 340px;
-}
-
-.newsletter-form input {
-  flex: 1;
-  border: none;
-  outline: none;
-  padding: 10px 16px;
-  border-radius: var(--radius-pill);
-  font-size: 14px;
-}
-
-.newsletter-form button {
-  border: none;
-  border-radius: var(--radius-pill);
-  padding: 10px 22px;
-  background: var(--pg-almond);
-  color: var(--pg-olive-deep);
-  font-weight: 700;
-  cursor: pointer;
-}
-
+/* Footer */
 .site-footer {
   background: var(--pg-cream);
   border-top: 1px solid var(--pg-border);
@@ -1148,9 +1107,6 @@ img {
   }
   .product-grid {
     grid-template-columns: 1fr;
-  }
-  .newsletter-form {
-    min-width: 100%;
   }
 }
 

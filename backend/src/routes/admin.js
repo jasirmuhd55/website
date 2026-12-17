@@ -50,4 +50,19 @@ router.get('/customers/:email/orders', requireAdminAuth, adminController.getCust
 // POST /api/admin/newsletter — public newsletter signup
 router.post('/newsletter', adminController.subscribeNewsletter);
 
+// GET /api/admin/customer-care — get customer care email & phone
+router.get('/customer-care', requireAdminAuth, adminController.getCustomerCare);
+
+// PATCH /api/admin/customer-care — update customer care email & phone
+router.patch('/customer-care', requireAdminAuth, adminController.updateCustomerCare);
+
+// GET /api/admin/whatsapp-settings — get WhatsApp auto-alert config (masked secrets)
+router.get('/whatsapp-settings', requireAdminAuth, adminController.getWhatsAppSettings);
+
+// PATCH /api/admin/whatsapp-settings — save WhatsApp auto-alert config
+router.patch('/whatsapp-settings', requireAdminAuth, adminController.updateWhatsAppSettings);
+
+// POST /api/admin/whatsapp-settings/test — send a test WhatsApp alert
+router.post('/whatsapp-settings/test', requireAdminAuth, adminController.testWhatsAppAlert);
+
 module.exports = router;

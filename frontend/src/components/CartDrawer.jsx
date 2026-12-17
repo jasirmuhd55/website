@@ -75,10 +75,10 @@ export default function CartDrawer() {
 
         <div style={{ padding: '12px 22px', background: 'var(--pg-almond)', fontSize: 13 }}>
           {items.length === 0
-            ? 'Add botanical favorites to unlock free shipping over $50.'
+            ? 'Add botanical favorites to unlock free shipping over ₹50.'
             : remainingForFreeShipping === 0
             ? 'You unlocked FREE Express Shipping on this order!'
-            : `Add $${remainingForFreeShipping.toFixed(2)} more to enjoy FREE shipping.`}
+            : `Add ₹${remainingForFreeShipping.toFixed(2)} more to enjoy FREE shipping.`}
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: '18px 22px' }}>
@@ -121,7 +121,7 @@ export default function CartDrawer() {
                       </button>
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--pg-muted)', marginBottom: 8 }}>
-                      {item.size_label || 'Standard'} · ${Number(item.price).toFixed(2)}
+                      {item.size_label || 'Standard'} · ₹{Number(item.price).toFixed(2)}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <div
@@ -151,7 +151,7 @@ export default function CartDrawer() {
                         </button>
                       </div>
                       <strong style={{ fontSize: 14 }}>
-                        ${(Number(item.price) * item.quantity).toFixed(2)}
+                        ₹{(Number(item.price) * item.quantity).toFixed(2)}
                       </strong>
                     </div>
                   </div>
@@ -218,17 +218,17 @@ export default function CartDrawer() {
             <div style={{ fontSize: 13.5, display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--pg-muted)' }}>Subtotal</span>
-                <span>${subtotal.toFixed(2)}</span>
+                <span>₹{subtotal.toFixed(2)}</span>
               </div>
               {discount > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--pg-success)' }}>
                   <span>Discount</span>
-                  <span>-${discount.toFixed(2)}</span>
+                  <span>-₹{discount.toFixed(2)}</span>
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--pg-muted)' }}>Shipping</span>
-                <span>{shipping === 0 ? 'Free' : `$${shipping.toFixed(2)}`}</span>
+                <span>{shipping === 0 ? 'Free' : `₹${shipping.toFixed(2)}`}</span>
               </div>
               <div
                 style={{
@@ -241,7 +241,7 @@ export default function CartDrawer() {
                 }}
               >
                 <span>Total</span>
-                <span>${total.toFixed(2)}</span>
+                <span>₹{total.toFixed(2)}</span>
               </div>
             </div>
 

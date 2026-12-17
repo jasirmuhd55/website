@@ -21,7 +21,7 @@ const promoController = {
       const numericSubtotal = Number(subtotal) || 0;
       if (numericSubtotal < Number(promo.min_order_amount || 0)) {
         return res.status(400).json({
-          error: `Minimum order of $${Number(promo.min_order_amount).toFixed(2)} required for ${promo.code}.`
+          error: `Minimum order of ₹${Number(promo.min_order_amount).toFixed(2)} required for ${promo.code}.`
         });
       }
 

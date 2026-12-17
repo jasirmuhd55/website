@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 const { prisma } = require('../config/db');
+const SiteSettingModel = require('../models/SiteSetting');
 require('dotenv').config();
 
 const SEED_CATEGORIES = [
@@ -274,6 +275,8 @@ async function ensureDatabaseInitialized() {
     });
     console.log(`[DB] Seeded default admin account (${adminEmail})`);
   }
+
+  await SiteSettingModel.seedDefaults();
 }
 
 module.exports = { ensureDatabaseInitialized };

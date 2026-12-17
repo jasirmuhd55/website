@@ -152,7 +152,7 @@ export default function HomePage({ externalSearch }) {
             <Truck size={26} className="trust-icon" strokeWidth={1.6} />
             <div>
               <p className="trust-title">Free Shipping</p>
-              <p className="trust-desc">On Orders $50+</p>
+              <p className="trust-desc">On Orders ₹50+</p>
             </div>
           </div>
           <div className="trust-item">
@@ -216,7 +216,7 @@ export default function HomePage({ externalSearch }) {
               Up to <span>40% OFF</span>
             </h2>
             <p className="offer-sub">
-              Your Favorite Beauty Products · Use code <strong>GLOW40</strong> on orders $100+
+              Your Favorite Beauty Products · Use code <strong>GLOW40</strong> on orders ₹100+
             </p>
             <a href="#shop-catalog" className="btn btn-cream">
               Shop Now <ArrowRight size={16} />

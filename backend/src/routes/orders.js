@@ -16,22 +16,19 @@ const verifyOtpLimiter = createRateLimiter({
   message: 'Too many verification attempts. Please request a new code later.'
 });
 
-const trackLimiter = createRateLimiter({
-  windowMs: 15 * 60 * 1000,
-  maxAttempts: 30,
-  message: 'Too many order lookup attempts. Please try again shortly.'
-});
-
 // POST /api/orders/email-verification/send — send 6-digit OTP for checkout email privacy
 router.post('/email-verification/send', sendOtpLimiter, orderController.sendEmailVerification);
 
 // POST /api/orders/email-verification/verify — verify 6-digit OTP and issue single-use checkout token
 router.post('/email-verification/verify', verifyOtpLimiter, orderController.verifyEmailCode);
 
+// GET /api/orders/payment-config — active online payment gateway configuration
+router.get('/payment-config', orderController.getPaymentConfig);
+
+// POST /api/orders/razorpay/order — create a server-side Razorpay order in INR
+router.post('/razorpay/order', orderController.createRazorpayOrder);
+
 // POST /api/orders/checkout — atomic MySQL transaction for address + online payment + stock deduction
 router.post('/checkout', orderController.checkout);
-
-// GET /api/orders/track?orderNumber=...&email=... — customer order tracking
-router.get('/track', trackLimiter, orderController.track);
 
 module.exports = router;
