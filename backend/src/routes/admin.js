@@ -47,9 +47,6 @@ router.get('/customers', requireAdminAuth, adminController.getCustomers);
 // GET /api/admin/customers/:email/orders — full order history for a customer
 router.get('/customers/:email/orders', requireAdminAuth, adminController.getCustomerOrders);
 
-// POST /api/admin/newsletter — public newsletter signup
-router.post('/newsletter', adminController.subscribeNewsletter);
-
 // GET /api/admin/customer-care — get customer care email & phone
 router.get('/customer-care', requireAdminAuth, adminController.getCustomerCare);
 

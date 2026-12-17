@@ -65,19 +65,7 @@ CREATE TABLE IF NOT EXISTS products (
   CONSTRAINT fk_products_category FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE RESTRICT
 );
 
--- 4. Promo codes table
-CREATE TABLE IF NOT EXISTS promo_codes (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  code VARCHAR(40) NOT NULL UNIQUE,
-  discount_type ENUM('percent', 'fixed') NOT NULL DEFAULT 'percent',
-  discount_value DECIMAL(10, 2) NOT NULL,
-  min_order_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
-  is_active TINYINT(1) NOT NULL DEFAULT 1,
-  expires_at DATETIME DEFAULT NULL,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
--- 5. Orders table (with full customer & shipping address fields)
+-- 4. Orders table (with full customer & shipping address fields)
 CREATE TABLE IF NOT EXISTS orders (
   id INT AUTO_INCREMENT PRIMARY KEY,
   order_number VARCHAR(40) NOT NULL UNIQUE,
@@ -91,9 +79,7 @@ CREATE TABLE IF NOT EXISTS orders (
   postal_code VARCHAR(30) NOT NULL,
   country VARCHAR(100) NOT NULL DEFAULT 'United States',
   delivery_notes VARCHAR(500) DEFAULT NULL,
-  promo_code VARCHAR(40) DEFAULT NULL,
   subtotal DECIMAL(10, 2) NOT NULL,
-  discount_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
   shipping_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
   total_amount DECIMAL(10, 2) NOT NULL,
   order_status ENUM('pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled') NOT NULL DEFAULT 'confirmed',
@@ -102,7 +88,7 @@ CREATE TABLE IF NOT EXISTS orders (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
--- 6. Order items table
+-- 5. Order items table
 CREATE TABLE IF NOT EXISTS order_items (
   id INT AUTO_INCREMENT PRIMARY KEY,
   order_id INT NOT NULL,
@@ -116,7 +102,7 @@ CREATE TABLE IF NOT EXISTS order_items (
   CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
 );
 
--- 7. Online payments table
+-- 6. Online payments table
 CREATE TABLE IF NOT EXISTS payments (
   id INT AUTO_INCREMENT PRIMARY KEY,
   order_id INT NOT NULL,
@@ -133,14 +119,7 @@ CREATE TABLE IF NOT EXISTS payments (
   CONSTRAINT fk_payments_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
 );
 
--- 8. Newsletter subscribers table
-CREATE TABLE IF NOT EXISTS newsletter_subscribers (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  email VARCHAR(160) NOT NULL UNIQUE,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
--- 9. Per-order email verification codes (OTP)
+-- 7. Per-order email verification codes (OTP)
 CREATE TABLE IF NOT EXISTS order_email_verifications (
   id INT AUTO_INCREMENT PRIMARY KEY,
   email VARCHAR(160) NOT NULL,
@@ -153,7 +132,7 @@ CREATE TABLE IF NOT EXISTS order_email_verifications (
   INDEX idx_order_email_verifications_email_created (email, created_at)
 );
 
--- 10. Site settings table (editable from Admin panel)
+-- 9. Site settings table (editable from Admin panel)
 CREATE TABLE IF NOT EXISTS site_settings (
   setting_key VARCHAR(80) PRIMARY KEY,
   setting_value TEXT NOT NULL,
@@ -236,13 +215,6 @@ INSERT INTO products (
  '100% Natural Xiuyan Jade Stone, Gold-Plated Brass Frame.',
  '1 Tool + Linen Pouch', 22.00, 30.00, 40, '/images/cat-tools.jpg', 4.8, 105, 0, 0, 1)
 ON DUPLICATE KEY UPDATE name = VALUES(name), price = VALUES(price), image_url = VALUES(image_url);
-
--- Seed Promo Codes
-INSERT INTO promo_codes (code, discount_type, discount_value, min_order_amount, is_active) VALUES
-('GLOW15', 'percent', 15.00, 0.00, 1),
-('GLOW40', 'percent', 40.00, 100.00, 1),
-('WELCOME10', 'fixed', 10.00, 35.00, 1)
-ON DUPLICATE KEY UPDATE discount_value = VALUES(discount_value), is_active = VALUES(is_active);
 
 -- Seed Default Customer Care Settings (only inserts if missing)
 INSERT INTO site_settings (setting_key, setting_value) VALUES

@@ -5,7 +5,6 @@ const { prisma } = require('../config/db');
 const OrderModel = require('../models/Order');
 const PaymentModel = require('../models/Payment');
 const ProductModel = require('../models/Product');
-const PromoModel = require('../models/Promo');
 const EmailVerificationModel = require('../models/EmailVerification');
 const { EMAIL_RE, JWT_SECRET, normalizeEmail } = require('../utils/authHelpers');
 const { maskEmail, sendCheckoutOtp } = require('../utils/emailService');
@@ -23,8 +22,7 @@ const {
   detectCardBrand,
   generateOrderNumber,
   generateTransactionId,
-  computeShipping,
-  computePromoDiscount
+  computeShipping
 } = require('../utils/helpers');
 
 const OTP_TTL_MS = 10 * 60 * 1000;
@@ -174,7 +172,7 @@ function mergeCartItems(items) {
   return mergedMap;
 }
 
-async function computeOrderPricing(dbClient, items, promoCode, { deductStock = false } = {}) {
+async function computeOrderPricing(dbClient, items, { deductStock = false } = {}) {
   const mergedMap = mergeCartItems(items);
   const orderLines = [];
   let subtotal = 0;
@@ -214,27 +212,12 @@ async function computeOrderPricing(dbClient, items, promoCode, { deductStock = f
     });
   }
 
-  let appliedPromoCode = null;
-  let discountAmount = 0;
-  if (promoCode && String(promoCode).trim()) {
-    const promoRow = await PromoModel.findByCode(promoCode, dbClient);
-    if (promoRow) {
-      discountAmount = computePromoDiscount(subtotal, promoRow);
-      if (discountAmount > 0) {
-        appliedPromoCode = promoRow.code;
-      }
-    }
-  }
-
-  const afterDiscount = roundMoney(Math.max(0, subtotal - discountAmount));
-  const shippingAmount = roundMoney(computeShipping(afterDiscount));
-  const totalAmount = roundMoney(afterDiscount + shippingAmount);
+  const shippingAmount = roundMoney(computeShipping(subtotal));
+  const totalAmount = roundMoney(subtotal + shippingAmount);
 
   return {
     orderLines,
     subtotal,
-    appliedPromoCode,
-    discountAmount,
     shippingAmount,
     totalAmount
   };
@@ -357,7 +340,7 @@ const orderController = {
       return res.status(400).json({ error: validationError });
     }
 
-    const { items, shipping, promoCode, verificationToken } = req.body;
+    const { items, shipping, verificationToken } = req.body;
     const cleanEmail = normalizeEmail(shipping.customer_email);
 
     try {
@@ -377,14 +360,13 @@ const orderController = {
         });
       }
 
-      const pricing = await computeOrderPricing(prisma, items, promoCode, { deductStock: false });
+      const pricing = await computeOrderPricing(prisma, items, { deductStock: false });
       const { keyId } = getRazorpayCredentials();
       const rpOrder = await createRazorpayOrder({
         amountInRupees: pricing.totalAmount,
         receipt: `pg_${Date.now()}`,
         notes: {
-          customer_email: cleanEmail,
-          promo_code: pricing.appliedPromoCode || ''
+          customer_email: cleanEmail
         }
       });
 
@@ -415,7 +397,7 @@ const orderController = {
       return res.status(400).json({ error: validationError });
     }
 
-    const { items, shipping, payment, promoCode, verificationToken } = req.body;
+    const { items, shipping, payment, verificationToken } = req.body;
     const cleanEmail = normalizeEmail(shipping.customer_email);
 
     let decodedVerification;
@@ -475,11 +457,9 @@ const orderController = {
         const {
           orderLines,
           subtotal,
-          appliedPromoCode,
-          discountAmount,
           shippingAmount,
           totalAmount
-        } = await computeOrderPricing(tx, items, promoCode, { deductStock: true });
+        } = await computeOrderPricing(tx, items, { deductStock: true });
 
         if (verifiedRazorpayPayment) {
           const expectedPaise = Math.round(totalAmount * 100);
@@ -508,9 +488,7 @@ const orderController = {
           postal_code: String(shipping.postal_code).trim(),
           country: shipping.country ? String(shipping.country).trim() : 'India',
           delivery_notes: shipping.delivery_notes ? String(shipping.delivery_notes).trim() : null,
-          promo_code: appliedPromoCode,
           subtotal,
-          discount_amount: discountAmount,
           shipping_amount: shippingAmount,
           total_amount: totalAmount
         });

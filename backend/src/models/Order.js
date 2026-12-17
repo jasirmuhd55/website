@@ -5,7 +5,6 @@ function serializeOrder(order) {
   return {
     ...order,
     subtotal: Number(order.subtotal),
-    discount_amount: Number(order.discount_amount),
     shipping_amount: Number(order.shipping_amount),
     total_amount: Number(order.total_amount)
   };
@@ -53,9 +52,7 @@ const OrderModel = {
         postal_code: data.postal_code,
         country: data.country,
         delivery_notes: data.delivery_notes,
-        promo_code: data.promo_code,
         subtotal: data.subtotal,
-        discount_amount: data.discount_amount,
         shipping_amount: data.shipping_amount,
         total_amount: data.total_amount,
         order_status: 'confirmed',
@@ -115,16 +112,27 @@ const OrderModel = {
       where: { customer_email: String(email).trim().toLowerCase() },
       orderBy: { created_at: 'desc' },
       take: limit,
-      select: {
-        id: true,
-        order_number: true,
-        total_amount: true,
-        order_status: true,
-        payment_status: true,
-        created_at: true
+      include: {
+        items: {
+          include: {
+            product: { select: { sku: true, size_label: true } }
+          }
+        },
+        payments: {
+          take: 1,
+          select: {
+            transaction_id: true,
+            payment_method: true,
+            card_brand: true,
+            card_last4: true,
+            upi_id: true,
+            status: true,
+            paid_at: true
+          }
+        }
       }
     });
-    return orders.map((o) => ({ ...o, total_amount: Number(o.total_amount) }));
+    return orders.map(formatAdminOrder);
   },
 
   async getAdminStats() {

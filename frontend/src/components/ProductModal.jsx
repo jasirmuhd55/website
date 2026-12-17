@@ -1,10 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Minus, Plus, ShoppingBag, Star, X, Leaf } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 
 export default function ProductModal({ product, onClose }) {
   const { addItem } = useCart();
   const [qty, setQty] = useState(1);
+
+  useEffect(() => {
+    setQty(1);
+  }, [product?.id]);
 
   if (!product) return null;
   const outOfStock = Number(product.stock_quantity) <= 0;

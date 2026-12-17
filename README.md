@@ -2,7 +2,7 @@
 
 A full-stack botanical cosmetics e-commerce web application built with **React (Vite)**, **Node.js + Express**, **Prisma ORM**, and **MySQL 8.0**.
 
-PureGlow combines a warm, editorial beauty storefront with live inventory tracking, promo code validation, atomic transactional checkout, customer order tracking, and a JWT-protected admin dashboard.
+PureGlow combines a warm, editorial beauty storefront with live inventory tracking, atomic transactional checkout, customer order tracking, and a JWT-protected admin dashboard.
 
 ---
 
@@ -26,15 +26,15 @@ PureGlow combines a warm, editorial beauty storefront with live inventory tracki
 - **Editorial Storefront (`/`)**
   - Hero banner, 6 curated category collections (`Skincare`, `Makeup`, `Perfumes`, `Hair Care`, `Body Care`, `Beauty Tools`), Special Offer banner, Best Sellers showcase, and beauty journal section.
   - Live product search, category filtering, sorting, and quick-view product modal with ingredient details and ratings.
-- **Shopping Bag & Promo Codes**
-  - Slide-over cart drawer with live stock limits, automatic free shipping on orders **\$50+** (\$5.99 flat shipping below \$50), and server-validated promo codes.
+- **Shopping Bag**
+  - Slide-over cart drawer with live stock limits and automatic free shipping on orders **\$50+** (\$5.99 flat shipping below \$50).
 - **Checkout & Online Payment (`/checkout`)**
   - Collects full shipping address and processes online payments (`Card`, `UPI`, or `Wallet`) inside an atomic MySQL transaction (`SELECT ... FOR UPDATE`), deducting inventory and generating an order number (`PG-YYYYMMDD-XXXX`) and payment receipt.
 - **Customer & Admin Authentication (`/login`)**
   - Unified authentication supporting customer registration/login and admin login with JWT tokens and `bcryptjs` password hashing.
 - **Admin Dashboard (`/admin`)**
   - KPI overview, inline quick editing for product **price**, **compare-at price**, **stock quantity**, and **active visibility**.
-  - Full product CRUD with cloud image upload (Cloudinary via `multer` memory storage), category creation/editing, promo code management, and order status updates (automatically restoring stock when an order is marked `cancelled`).
+  - Full product CRUD with cloud image upload (Cloudinary via `multer` memory storage), category creation/editing, and order status updates (automatically restoring stock when an order is marked `cancelled`).
 
 ---
 
@@ -69,8 +69,7 @@ PureGlow combines a warm, editorial beauty storefront with live inventory tracki
 │   │   │   ├── authController.js     # Unified login, registration, profile & order history
 │   │   │   ├── categoryController.js # Category listing & admin management
 │   │   │   ├── orderController.js    # Transactional checkout & order tracking
-│   │   │   ├── productController.js  # Product catalog, CRUD, inventory & image uploads
-│   │   │   └── promoController.js    # Promo code validation & admin management
+│   │   │   └── productController.js  # Product catalog, CRUD, inventory & image uploads
 │   │   ├── middleware/
 │   │   │   ├── auth.js           # JWT customer & admin auth middleware
 │   │   │   └── upload.js         # Multer memory-storage image upload middleware
@@ -81,18 +80,16 @@ PureGlow combines a warm, editorial beauty storefront with live inventory tracki
 │   │   │   ├── Newsletter.js     # Newsletter subscriber queries
 │   │   │   ├── Order.js          # Order & order_items queries
 │   │   │   ├── Payment.js        # Payment transaction queries
-│   │   │   ├── Product.js        # Product catalog & inventory queries
-│   │   │   └── Promo.js          # Promo code queries
+│   │   │   └── Product.js        # Product catalog & inventory queries
 │   │   ├── routes/
 │   │   │   ├── index.js          # Central /api router & health check
 │   │   │   ├── admin.js          # /api/admin routes
 │   │   │   ├── auth.js           # /api/auth routes
 │   │   │   ├── categories.js     # /api/categories routes
 │   │   │   ├── orders.js         # /api/orders routes
-│   │   │   ├── products.js       # /api/products routes
-│   │   │   └── promos.js         # /api/promos routes
+│   │   │   └── products.js       # /api/products routes
 │   │   ├── utils/
-│   │   │   ├── helpers.js        # Shipping, discount, slug & transaction ID helpers
+│   │   │   ├── helpers.js        # Shipping, slug & transaction ID helpers
 │   │   │   ├── initDb.js         # Auto-creates DB, tables, seed data & default admin
 │   │   │   └── seedRunner.js     # Standalone DB initialization runner
 │   │   ├── app.js                # Express app configuration & middleware
@@ -160,7 +157,7 @@ npm run db:init
 npm run dev
 ```
 
-> **Note:** `npx prisma db push` syncs `backend/prisma/schema.prisma` to MySQL, and `npm run db:init` (or backend startup) seeds initial categories, products, promos, and the default admin account via Prisma if not yet present.
+> **Note:** `npx prisma db push` syncs `backend/prisma/schema.prisma` to MySQL, and `npm run db:init` (or backend startup) seeds initial categories, products, and the default admin account via Prisma if not yet present.
 
 The backend API runs at **`http://localhost:5000`** (health check: `GET /api/health`).
 
@@ -212,14 +209,6 @@ Configured in `backend/.env` (see `backend/.env.example`):
 - **Email:** `admin@pureglow.com` (or `ADMIN_EMAIL` from `backend/.env`)
 - **Password:** `Admin@12345` (or `ADMIN_PASSWORD` from `backend/.env`)
 
-### Sample Promo Codes
-
-| Code | Discount | Minimum Order |
-| --- | --- | --- |
-| `GLOW15` | 15% off | None (\$0.00) |
-| `GLOW40` | 40% off | \$100.00 |
-| `WELCOME10` | \$10.00 off | \$35.00 |
-
 ---
 
 ## Frontend Routes
@@ -229,7 +218,7 @@ Configured in `backend/.env` (see `backend/.env.example`):
 | `/` | Storefront home & catalog |
 | `/checkout` | Shipping address & online payment checkout |
 | `/login` | Customer & Admin login / registration (`/admin/login` redirects here) |
-| `/admin` | Admin inventory, orders & promo dashboard |
+| `/admin` | Admin inventory & orders dashboard |
 
 ---
 
@@ -240,7 +229,6 @@ Configured in `backend/.env` (see `backend/.env.example`):
 - `GET /api/categories` — List product categories
 - `GET /api/products` — List/filter/sort products
 - `GET /api/products/:idOrSlug` — Get single product details
-- `POST /api/promos/validate` — Validate a promo code against cart subtotal
 - `GET /api/orders/payment-config` — Get active payment gateway config (Razorpay / sandbox)
 - `POST /api/orders/razorpay/order` — Create a server-validated Razorpay order in INR
 - `POST /api/orders/checkout` — Place order & verify/record payment atomically
@@ -263,7 +251,6 @@ Configured in `backend/.env` (see `backend/.env.example`):
 - `PATCH /api/products/:id/inventory` — Quick-update price, stock & visibility
 - `DELETE /api/products/:id` — Delete product
 - `POST /api/categories` / `PUT /api/categories/:id` — Create or update category
-- `GET /api/promos` / `POST /api/promos` / `PATCH /api/promos/:id` — Manage promo codes
 
 ---
 
@@ -274,7 +261,7 @@ Configured in `backend/.env` (see `backend/.env.example`):
 - `npm run dev` — Run server with file watching (`node --watch src/server.js`)
 - `npm run prisma:generate` — Generate Prisma Client from `prisma/schema.prisma`
 - `npm run prisma:push` — Push Prisma schema to MySQL
-- `npm run db:init` — Seed initial catalog, promos, and default admin via Prisma
+- `npm run db:init` — Seed initial catalog and default admin via Prisma
 
 ### Frontend (`frontend/`)
 - `npm run dev` — Start Vite development server (`localhost:5173`)

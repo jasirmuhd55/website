@@ -79,10 +79,15 @@ export default function Navbar({ onSearchSubmit }) {
               </button>
             )}
 
-            <a href="/#shop-catalog" className="icon-btn" title="Saved wishlist" aria-label="Wishlist">
+            <Link
+              to={wishlist.length > 0 ? '/?wishlist=1#shop-catalog' : '/#shop-catalog'}
+              className="icon-btn"
+              title="Saved wishlist"
+              aria-label="Wishlist"
+            >
               <Heart size={18} />
               {wishlist.length > 0 && <span className="badge-count">{wishlist.length}</span>}
-            </a>
+            </Link>
 
             <button
               type="button"
@@ -102,10 +107,10 @@ export default function Navbar({ onSearchSubmit }) {
                     <span>Admin Panel</span>
                   </Link>
                 ) : (
-                  <span className="nav-login-btn nav-login-btn-active" title={`Signed in as ${user.email}`}>
+                  <Link to="/orders" className="nav-login-btn nav-login-btn-active" title={`View orders for ${user.email}`}>
                     <User size={15} />
-                    <span>{firstName || 'Account'}</span>
-                  </span>
+                    <span>{firstName || 'My Orders'}</span>
+                  </Link>
                 )}
                 <button
                   type="button"

@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Minus, Plus, ShoppingBag, Tag, Trash2, X, ArrowRight } from 'lucide-react';
+import { Minus, Plus, ShoppingBag, Trash2, X, ArrowRight } from 'lucide-react';
 import { useCart } from '../context/CartContext';
-import { api } from '../api/client';
 
 export default function CartDrawer() {
   const {
@@ -12,37 +11,15 @@ export default function CartDrawer() {
     updateQuantity,
     removeItem,
     subtotal,
-    discount,
     shipping,
-    total,
-    promo,
-    setPromo
+    total
   } = useCart();
 
-  const [promoInput, setPromoInput] = useState(promo?.code || '');
-  const [promoError, setPromoError] = useState('');
-  const [applying, setApplying] = useState(false);
   const navigate = useNavigate();
 
   if (!isDrawerOpen) return null;
 
-  const remainingForFreeShipping = Math.max(0, 50 - Math.max(0, subtotal - discount));
-
-  const handleApplyPromo = async (e) => {
-    e.preventDefault();
-    if (!promoInput.trim()) return;
-    setApplying(true);
-    setPromoError('');
-    try {
-      const res = await api.validatePromo(promoInput.trim(), subtotal);
-      setPromo(res.promo);
-    } catch (err) {
-      setPromo(null);
-      setPromoError(err.message);
-    } finally {
-      setApplying(false);
-    }
-  };
+  const remainingForFreeShipping = Math.max(0, 50 - subtotal);
 
   const goToCheckout = () => {
     setIsDrawerOpen(false);
@@ -169,63 +146,11 @@ export default function CartDrawer() {
               background: 'var(--pg-white)'
             }}
           >
-            <form onSubmit={handleApplyPromo} style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-              <div style={{ position: 'relative', flex: 1 }}>
-                <Tag
-                  size={14}
-                  style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#7a7469' }}
-                />
-                <input
-                  type="text"
-                  className="input-control"
-                  placeholder="Promo code (try GLOW15)"
-                  value={promoInput}
-                  onChange={(e) => setPromoInput(e.target.value)}
-                  style={{ width: '100%', paddingLeft: 30, paddingTop: 8, paddingBottom: 8 }}
-                />
-              </div>
-              <button type="submit" className="btn btn-outline btn-sm" disabled={applying}>
-                {applying ? '...' : 'Apply'}
-              </button>
-            </form>
-
-            {promoError && (
-              <div style={{ color: 'var(--pg-danger)', fontSize: 12, marginBottom: 8 }}>{promoError}</div>
-            )}
-            {promo && (
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 12.5,
-                  color: 'var(--pg-success)',
-                  marginBottom: 8
-                }}
-              >
-                <span>Code {promo.code} applied</span>
-                <button
-                  onClick={() => {
-                    setPromo(null);
-                    setPromoInput('');
-                  }}
-                  style={{ background: 'none', border: 'none', color: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}
-                >
-                  Remove
-                </button>
-              </div>
-            )}
-
             <div style={{ fontSize: 13.5, display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--pg-muted)' }}>Subtotal</span>
                 <span>₹{subtotal.toFixed(2)}</span>
               </div>
-              {discount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--pg-success)' }}>
-                  <span>Discount</span>
-                  <span>-₹{discount.toFixed(2)}</span>
-                </div>
-              )}
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--pg-muted)' }}>Shipping</span>
                 <span>{shipping === 0 ? 'Free' : `₹${shipping.toFixed(2)}`}</span>

@@ -53,9 +53,6 @@ function formatOrderWhatsAppMessage(order) {
     '',
     '*Order Summary*',
     `Subtotal: ₹${Number(order.subtotal || 0).toFixed(2)}`,
-    ...(Number(order.discount_amount || 0) > 0
-      ? [`Discount${order.promo_code ? ` (${order.promo_code})` : ''}: -₹${Number(order.discount_amount).toFixed(2)}`]
-      : []),
     `Shipping: ${Number(order.shipping_amount || 0) === 0 ? 'Free' : `₹${Number(order.shipping_amount).toFixed(2)}`}`,
     `*Total Paid: ₹${Number(order.total_amount || 0).toFixed(2)}*`,
     `Payment: ${paymentLabel}`,

@@ -67,6 +67,7 @@ export default function Footer() {
               <li><a href="/#beauty-story">Our Story</a></li>
               <li><a href="/#beauty-blog">Beauty Journal</a></li>
               <li><Link to="/login">Customer Login</Link></li>
+              <li><Link to="/orders">My Orders</Link></li>
             </ul>
           </div>
 
@@ -94,8 +95,8 @@ export default function Footer() {
             </ul>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
-            <div className="script-accent" style={{ fontSize: 28 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', textAlign: 'center' }}>
+            <div className="script-accent" style={{ fontSize: 26 }}>
               Be Confident, Be Beautiful ♡
             </div>
           </div>

@@ -41,11 +41,6 @@ export const api = {
     return request(`/products${suffix}`);
   },
   getProduct: (idOrSlug) => request(`/products/${idOrSlug}`),
-  validatePromo: (code, subtotal) =>
-    request('/promos/validate', {
-      method: 'POST',
-      body: JSON.stringify({ code, subtotal })
-    }),
   sendCheckoutEmailOtp: (email) =>
     request('/orders/email-verification/send', {
       method: 'POST',
@@ -158,19 +153,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
-  getPromos: () => request('/promos'),
-  createPromo: (payload) =>
-    request('/promos', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    }),
-  togglePromo: (id, is_active) =>
-    request(`/promos/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ is_active })
-    }),
 
-  // Customer Care settings
+  // Customer Care
   getCustomerCare: () => request('/settings/customer-care'),
   getAdminCustomerCare: () => request('/admin/customer-care'),
   updateCustomerCare: (payload) =>

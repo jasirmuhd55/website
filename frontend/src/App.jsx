@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { CartProvider } from './context/CartContext';
 import { AuthProvider } from './context/AuthContext';
 import Navbar from './components/Navbar';
@@ -9,10 +9,13 @@ import HomePage from './pages/HomePage';
 import CheckoutPage from './pages/CheckoutPage';
 import LoginPage from './pages/LoginPage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
+import CustomerOrdersPage from './pages/CustomerOrdersPage';
 
 function AppShell() {
   const [navSearch, setNavSearch] = useState(undefined);
   const navigate = useNavigate();
+  const location = useLocation();
+  const isAdminRoute = location.pathname.startsWith('/admin');
 
   const handleSearchSubmit = (q) => {
     setNavSearch(q);
@@ -25,18 +28,19 @@ function AppShell() {
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <Navbar onSearchSubmit={handleSearchSubmit} />
-      <CartDrawer />
+      {!isAdminRoute && <Navbar onSearchSubmit={handleSearchSubmit} />}
+      {!isAdminRoute && <CartDrawer />}
       <div style={{ flex: 1 }}>
         <Routes>
           <Route path="/" element={<HomePage externalSearch={navSearch} />} />
           <Route path="/checkout" element={<CheckoutPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/orders" element={<CustomerOrdersPage />} />
           <Route path="/admin/login" element={<Navigate to="/login" replace />} />
           <Route path="/admin" element={<AdminDashboardPage />} />
         </Routes>
       </div>
-      <Footer />
+      {!isAdminRoute && <Footer />}
     </div>
   );
 }

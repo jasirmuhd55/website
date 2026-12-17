@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -47,11 +47,16 @@ function loadRazorpayScript() {
   });
 }
 
-export default function CheckoutPage() {
-  const { items, subtotal, discount, shipping, total, promo, clearCart } = useCart();
-  const { customer } = useAuth();
+const EMPTY_PAYMENT_FORM = {
+  cardHolder: '',
+  cardNumber: '',
+  expiry: '',
+  cvv: '',
+  upiId: ''
+};
 
-  const [shippingForm, setShippingForm] = useState({
+function createShippingForm(customer) {
+  return {
     customer_name: customer?.name || '',
     customer_email: customer?.email || '',
     customer_phone: customer?.phone || '',
@@ -60,19 +65,19 @@ export default function CheckoutPage() {
     city: '',
     state: '',
     postal_code: '',
-    country: 'United States',
+    country: 'India',
     delivery_notes: ''
-  });
+  };
+}
 
-  useEffect(() => {
-    if (!customer) return;
-    setShippingForm((prev) => ({
-      ...prev,
-      customer_name: prev.customer_name || customer.name || '',
-      customer_email: prev.customer_email || customer.email || '',
-      customer_phone: prev.customer_phone || customer.phone || ''
-    }));
-  }, [customer]);
+export default function CheckoutPage() {
+  const { items, subtotal, shipping, total, clearCart } = useCart();
+  const { customer } = useAuth();
+
+  const [shippingForm, setShippingForm] = useState(() => createShippingForm(customer));
+  const prevCustomerEmailRef = useRef(
+    customer?.email ? String(customer.email).trim().toLowerCase() : ''
+  );
 
   const [paymentConfig, setPaymentConfig] = useState({
     loading: true,
@@ -80,13 +85,7 @@ export default function CheckoutPage() {
     razorpayConfigured: false
   });
   const [paymentMethod, setPaymentMethod] = useState('card');
-  const [paymentForm, setPaymentForm] = useState({
-    cardHolder: '',
-    cardNumber: '',
-    expiry: '',
-    cvv: '',
-    upiId: ''
-  });
+  const [paymentForm, setPaymentForm] = useState(EMPTY_PAYMENT_FORM);
 
   useEffect(() => {
     api
@@ -141,6 +140,18 @@ export default function CheckoutPage() {
     setOtpError('');
     setOtpNotice('');
   };
+
+  useEffect(() => {
+    const nextEmail = customer?.email ? String(customer.email).trim().toLowerCase() : '';
+    if (nextEmail !== prevCustomerEmailRef.current) {
+      prevCustomerEmailRef.current = nextEmail;
+      setShippingForm(createShippingForm(customer));
+      setPaymentForm(EMPTY_PAYMENT_FORM);
+      setError('');
+      setReceipt(null);
+      resetEmailVerification();
+    }
+  }, [customer]);
 
   const handleShippingChange = (field, value) => {
     setShippingForm((prev) => ({ ...prev, [field]: value }));
@@ -222,7 +233,6 @@ export default function CheckoutPage() {
       const basePayload = {
         items: items.map((i) => ({ productId: i.id, quantity: i.quantity })),
         shipping: shippingForm,
-        promoCode: promo?.code || null,
         verificationToken
       };
 
@@ -404,6 +414,11 @@ export default function CheckoutPage() {
               <Link to="/" className="btn btn-primary">
                 Continue Shopping
               </Link>
+              {customer && (
+                <Link to="/orders" className="btn btn-outline">
+                  View My Orders
+                </Link>
+              )}
             </div>
           </div>
         </div>
@@ -608,7 +623,7 @@ export default function CheckoutPage() {
                   <input
                     className="input-control"
                     required
-                    placeholder="+1 (555) 234-5678"
+                    placeholder="+91 98765 43210"
                     value={shippingForm.customer_phone}
                     onChange={(e) => handleShippingChange('customer_phone', e.target.value)}
                   />
@@ -840,9 +855,24 @@ export default function CheckoutPage() {
 
           {/* Order Summary Sidebar */}
           <aside className="panel-card" style={{ position: 'sticky', top: 96 }}>
-            <h2 className="font-serif" style={{ margin: '0 0 16px', fontSize: 26 }}>
+            <h2 className="font-serif" style={{ margin: '0 0 8px', fontSize: 26 }}>
               Order Summary
             </h2>
+            {(normalizedEmail || customer?.email) && (
+              <div
+                style={{
+                  fontSize: 12.5,
+                  color: 'var(--pg-muted)',
+                  marginBottom: 14,
+                  padding: '6px 10px',
+                  borderRadius: 8,
+                  background: 'var(--pg-cream)',
+                  border: '1px solid var(--pg-border)'
+                }}
+              >
+                Email in use: <strong style={{ color: 'var(--pg-ink)' }}>{normalizedEmail || customer.email}</strong>
+              </div>
+            )}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 18 }}>
               {items.map((item) => (
@@ -878,12 +908,6 @@ export default function CheckoutPage() {
                 <span style={{ color: 'var(--pg-muted)' }}>Subtotal</span>
                 <span>₹{subtotal.toFixed(2)}</span>
               </div>
-              {discount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--pg-success)' }}>
-                  <span>Promo ({promo?.code})</span>
-                  <span>-₹{discount.toFixed(2)}</span>
-                </div>
-              )}
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--pg-muted)' }}>Shipping</span>
                 <span>{shipping === 0 ? 'Free' : `₹${shipping.toFixed(2)}`}</span>

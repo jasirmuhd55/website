@@ -205,14 +205,8 @@ const SEED_PRODUCTS = [
   }
 ];
 
-const SEED_PROMOS = [
-  { code: 'GLOW15', discount_type: 'percent', discount_value: 15.0, min_order_amount: 0.0, is_active: true },
-  { code: 'GLOW40', discount_type: 'percent', discount_value: 40.0, min_order_amount: 100.0, is_active: true },
-  { code: 'WELCOME10', discount_type: 'fixed', discount_value: 10.0, min_order_amount: 35.0, is_active: true }
-];
-
 /**
- * Ensures Prisma connects to MySQL and seeds initial catalog, promos, and default admin idempotently.
+ * Ensures Prisma connects to MySQL and seeds initial catalog and default admin idempotently.
  * Safe to run repeatedly on startup or via `npm run db:init`.
  */
 async function ensureDatabaseInitialized() {
@@ -222,7 +216,7 @@ async function ensureDatabaseInitialized() {
   for (const cat of SEED_CATEGORIES) {
     const record = await prisma.category.upsert({
       where: { slug: cat.slug },
-      update: { name: cat.name, image_url: cat.image_url },
+      update: {},
       create: cat
     });
     categoryMap.set(cat.slug, record.id);
@@ -233,26 +227,11 @@ async function ensureDatabaseInitialized() {
     const categoryId = categoryMap.get(categorySlug);
     await prisma.product.upsert({
       where: { slug: productData.slug },
-      update: {
-        name: productData.name,
-        price: productData.price,
-        image_url: productData.image_url
-      },
+      update: {},
       create: {
         ...productData,
         category_id: categoryId
       }
-    });
-  }
-
-  for (const promo of SEED_PROMOS) {
-    await prisma.promoCode.upsert({
-      where: { code: promo.code },
-      update: {
-        discount_value: promo.discount_value,
-        is_active: promo.is_active
-      },
-      create: promo
     });
   }
 

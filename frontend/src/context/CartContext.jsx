@@ -1,125 +1,171 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from './AuthContext';
 
 const CartContext = createContext(null);
 
-const CART_STORAGE_KEY = 'pureglow_cart_v1';
-const WISHLIST_STORAGE_KEY = 'pureglow_wishlist_v1';
+const LEGACY_CART_STORAGE_KEY = 'pureglow_cart_v1';
+const LEGACY_WISHLIST_STORAGE_KEY = 'pureglow_wishlist_v1';
+const CART_KEY_PREFIX = 'pureglow_cart_v1_';
+const WISHLIST_KEY_PREFIX = 'pureglow_wishlist_v1_';
+
+function readStoredList(key) {
+  try {
+    const saved = localStorage.getItem(key);
+    const parsed = saved ? JSON.parse(saved) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 export function CartProvider({ children }) {
-  const [items, setItems] = useState(() => {
-    try {
-      const saved = localStorage.getItem(CART_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const { user, loading: authLoading } = useAuth();
+  const storageScope = authLoading
+    ? null
+    : user?.email
+    ? String(user.email).trim().toLowerCase()
+    : 'guest';
 
-  const [wishlist, setWishlist] = useState(() => {
-    try {
-      const saved = localStorage.getItem(WISHLIST_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
+  const [cartState, setCartState] = useState({
+    scope: null,
+    items: [],
+    wishlist: []
   });
-
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [promo, setPromo] = useState(null);
+  const prevScopeRef = useRef(null);
 
   useEffect(() => {
-    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
-  }, [items]);
+    if (!storageScope) return;
+
+    // Remove legacy unscoped keys so previous customer items never leak across accounts
+    localStorage.removeItem(LEGACY_CART_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_WISHLIST_STORAGE_KEY);
+
+    const prevScope = prevScopeRef.current;
+    prevScopeRef.current = storageScope;
+
+    if (prevScope !== null && prevScope !== storageScope) {
+      setIsDrawerOpen(false);
+      // Clear guest storage when logging out or switching into an email session
+      if (storageScope === 'guest' || prevScope === 'guest') {
+        localStorage.removeItem(`${CART_KEY_PREFIX}guest`);
+        localStorage.removeItem(`${WISHLIST_KEY_PREFIX}guest`);
+      }
+    }
+
+    const nextItems = readStoredList(`${CART_KEY_PREFIX}${storageScope}`);
+    const nextWishlist = readStoredList(`${WISHLIST_KEY_PREFIX}${storageScope}`);
+
+    setCartState({
+      scope: storageScope,
+      items: nextItems,
+      wishlist: nextWishlist
+    });
+  }, [storageScope]);
 
   useEffect(() => {
-    localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlist));
-  }, [wishlist]);
+    if (!storageScope || cartState.scope !== storageScope) return;
+    localStorage.setItem(`${CART_KEY_PREFIX}${storageScope}`, JSON.stringify(cartState.items));
+  }, [cartState.items, cartState.scope, storageScope]);
+
+  useEffect(() => {
+    if (!storageScope || cartState.scope !== storageScope) return;
+    localStorage.setItem(`${WISHLIST_KEY_PREFIX}${storageScope}`, JSON.stringify(cartState.wishlist));
+  }, [cartState.wishlist, cartState.scope, storageScope]);
+
+  const items = cartState.scope === storageScope ? cartState.items : [];
+  const wishlist = cartState.scope === storageScope ? cartState.wishlist : [];
 
   const addItem = (product, qty = 1) => {
-    if (!product || product.stock_quantity <= 0) return;
-    setItems((prev) => {
-      const existing = prev.find((i) => i.id === product.id);
-      if (existing) {
-        const nextQty = Math.min(product.stock_quantity, existing.quantity + qty);
-        return prev.map((i) =>
-          i.id === product.id
-            ? { ...i, quantity: nextQty, price: Number(product.price), stock_quantity: product.stock_quantity }
-            : i
-        );
-      }
-      return [
-        ...prev,
-        {
-          id: product.id,
-          name: product.name,
-          price: Number(product.price),
-          image_url: product.image_url,
-          size_label: product.size_label,
-          stock_quantity: product.stock_quantity,
-          quantity: Math.min(product.stock_quantity, qty)
-        }
-      ];
+    if (!product || product.stock_quantity <= 0 || !storageScope) return;
+    setCartState((prev) => {
+      const currentItems = prev.scope === storageScope ? prev.items : [];
+      const currentWishlist = prev.scope === storageScope ? prev.wishlist : [];
+      const existing = currentItems.find((i) => i.id === product.id);
+      const nextItems = existing
+        ? currentItems.map((i) =>
+            i.id === product.id
+              ? {
+                  ...i,
+                  quantity: Math.min(product.stock_quantity, i.quantity + qty),
+                  price: Number(product.price),
+                  stock_quantity: product.stock_quantity
+                }
+              : i
+          )
+        : [
+            ...currentItems,
+            {
+              id: product.id,
+              name: product.name,
+              price: Number(product.price),
+              image_url: product.image_url,
+              size_label: product.size_label,
+              stock_quantity: product.stock_quantity,
+              quantity: Math.min(product.stock_quantity, qty)
+            }
+          ];
+      return { scope: storageScope, items: nextItems, wishlist: currentWishlist };
     });
     setIsDrawerOpen(true);
   };
 
   const updateQuantity = (productId, nextQty) => {
-    if (nextQty <= 0) {
-      setItems((prev) => prev.filter((i) => i.id !== productId));
-      return;
-    }
-    setItems((prev) =>
-      prev.map((i) =>
-        i.id === productId
-          ? { ...i, quantity: Math.min(i.stock_quantity || 99, nextQty) }
-          : i
-      )
-    );
+    if (!storageScope) return;
+    setCartState((prev) => {
+      const currentItems = prev.scope === storageScope ? prev.items : [];
+      const nextItems =
+        nextQty <= 0
+          ? currentItems.filter((i) => i.id !== productId)
+          : currentItems.map((i) =>
+              i.id === productId
+                ? { ...i, quantity: Math.min(i.stock_quantity || 99, nextQty) }
+                : i
+            );
+      return { ...prev, scope: storageScope, items: nextItems };
+    });
   };
 
   const removeItem = (productId) => {
-    setItems((prev) => prev.filter((i) => i.id !== productId));
+    if (!storageScope) return;
+    setCartState((prev) => ({
+      ...prev,
+      scope: storageScope,
+      items: (prev.scope === storageScope ? prev.items : []).filter((i) => i.id !== productId)
+    }));
   };
 
   const clearCart = () => {
-    setItems([]);
-    setPromo(null);
+    if (!storageScope) return;
+    setCartState((prev) => ({ ...prev, scope: storageScope, items: [] }));
   };
 
   const toggleWishlist = (productId) => {
-    setWishlist((prev) =>
-      prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId]
-    );
+    if (!storageScope) return;
+    setCartState((prev) => {
+      const currentWishlist = prev.scope === storageScope ? prev.wishlist : [];
+      const nextWishlist = currentWishlist.includes(productId)
+        ? currentWishlist.filter((id) => id !== productId)
+        : [...currentWishlist, productId];
+      return { ...prev, scope: storageScope, wishlist: nextWishlist };
+    });
   };
 
   const totals = useMemo(() => {
     const itemCount = items.reduce((acc, i) => acc + i.quantity, 0);
     const subtotal = Math.round(items.reduce((acc, i) => acc + i.price * i.quantity, 0) * 100) / 100;
 
-    let discount = 0;
-    if (promo && subtotal >= Number(promo.min_order_amount || 0)) {
-      if (promo.discount_type === 'percent') {
-        discount = subtotal * (Number(promo.discount_value) / 100);
-      } else {
-        discount = Number(promo.discount_value);
-      }
-      discount = Math.round(Math.min(subtotal, discount) * 100) / 100;
-    }
+    const shipping = subtotal === 0 ? 0 : subtotal >= 50 ? 0 : 5.99;
+    const total = Math.round((subtotal + shipping) * 100) / 100;
 
-    const afterDiscount = Math.max(0, Math.round((subtotal - discount) * 100) / 100);
-    const shipping = afterDiscount === 0 ? 0 : afterDiscount >= 50 ? 0 : 5.99;
-    const total = Math.round((afterDiscount + shipping) * 100) / 100;
-
-    return { itemCount, subtotal, discount, shipping, total };
-  }, [items, promo]);
+    return { itemCount, subtotal, shipping, total };
+  }, [items]);
 
   return (
     <CartContext.Provider
       value={{
         items,
         wishlist,
-        promo,
-        setPromo,
         isDrawerOpen,
         setIsDrawerOpen,
         addItem,

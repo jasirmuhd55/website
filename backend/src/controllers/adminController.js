@@ -5,7 +5,6 @@ const CustomerModel = require('../models/Customer');
 const ProductModel = require('../models/Product');
 const OrderModel = require('../models/Order');
 const PaymentModel = require('../models/Payment');
-const NewsletterModel = require('../models/Newsletter');
 const SiteSettingModel = require('../models/SiteSetting');
 const {
   EMAIL_RE,
@@ -300,19 +299,6 @@ const adminController = {
       }
       console.error('Error updating order status:', err);
       res.status(500).json({ error: 'Failed to update order status.' });
-    }
-  },
-
-  async subscribeNewsletter(req, res) {
-    try {
-      const { email } = req.body;
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
-        return res.status(400).json({ error: 'Please enter a valid email address.' });
-      }
-      await NewsletterModel.subscribe(email);
-      res.status(201).json({ message: 'Subscribed! Enjoy 15% off with code GLOW15.' });
-    } catch (err) {
-      res.status(500).json({ error: 'Failed to subscribe.' });
     }
   },
 

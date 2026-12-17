@@ -1,28 +1,36 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
   AlertTriangle,
+  Bell,
+  Calendar,
   Check,
   Copy,
   CreditCard,
   Edit3,
+  ExternalLink,
   Eye,
   EyeOff,
+  Flower2,
   Headphones,
   IndianRupee,
   KeyRound,
+  Layers,
+  LayoutDashboard,
   LogOut,
   Mail,
   MapPin,
+  Menu,
   MessageCircle,
   Package,
   Phone,
   Plus,
   RefreshCw,
   Search,
+  Settings,
   ShieldCheck,
   ShoppingCart,
-  Tag,
+  Sparkles,
   Trash2,
   Upload,
   User,
@@ -65,13 +73,15 @@ const IMAGE_PRESETS = [
 export default function AdminDashboardPage() {
   const { admin, loading: authLoading, logout, updateSession } = useAuth();
 
-  const [tab, setTab] = useState('products');
+  const [tab, setTab] = useState('dashboard');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [productSearch, setProductSearch] = useState('');
+  const [highlightedOrderId, setHighlightedOrderId] = useState(null);
   const [dashboard, setDashboard] = useState(null);
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [orders, setOrders] = useState([]);
   const [customers, setCustomers] = useState([]);
-  const [promos, setPromos] = useState([]);
 
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
   const [orderSearch, setOrderSearch] = useState('');
@@ -95,13 +105,6 @@ export default function AdminDashboardPage() {
   const [editingProductId, setEditingProductId] = useState(null);
   const [productForm, setProductForm] = useState(EMPTY_PRODUCT);
   const [uploadingImage, setUploadingImage] = useState(false);
-
-  const [newPromo, setNewPromo] = useState({
-    code: '',
-    discount_type: 'percent',
-    discount_value: 15,
-    min_order_amount: 0
-  });
 
   const [newCategory, setNewCategory] = useState({
     name: '',
@@ -150,13 +153,12 @@ export default function AdminDashboardPage() {
   const loadAllAdminData = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setRefreshing(true);
     try {
-      const [dashRes, prodRes, catRes, ordRes, custRes, promoRes] = await Promise.all([
+      const [dashRes, prodRes, catRes, ordRes, custRes] = await Promise.all([
         api.getAdminDashboard(),
         api.getProducts({ includeInactive: '1' }),
         api.getCategories(),
         api.getAdminOrders({ status: orderStatusFilter, search: orderSearch }),
-        api.getAdminCustomers(customerSearch),
-        api.getPromos()
+        api.getAdminCustomers(customerSearch)
       ]);
 
       const nextTotalOrders = dashRes?.stats?.total_orders ?? 0;
@@ -185,7 +187,6 @@ export default function AdminDashboardPage() {
       setCategories(catRes.categories || []);
       setOrders(ordRes.orders || []);
       setCustomers(custRes.customers || []);
-      setPromos(promoRes.promos || []);
       setLastSyncedAt(new Date());
 
       if (!silent) {
@@ -443,18 +444,6 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleCreatePromo = async (e) => {
-    e.preventDefault();
-    try {
-      await api.createPromo(newPromo);
-      setNewPromo({ code: '', discount_type: 'percent', discount_value: 15, min_order_amount: 0 });
-      notify('Promo code created.');
-      await loadAllAdminData();
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  };
-
   const handleCreateCategory = async (e) => {
     e.preventDefault();
     try {
@@ -612,40 +601,228 @@ export default function AdminDashboardPage() {
 
   const stats = dashboard?.stats || {};
 
+  const getGreeting = () => {
+    const hour = new Date().getHours();
+    if (hour < 12) return 'Good Morning';
+    if (hour < 17) return 'Good Afternoon';
+    return 'Good Evening';
+  };
+
+  const adminDisplayName = admin?.name || 'PureGlow Admin';
+  const adminInitials = adminDisplayName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('') || 'PG';
+
+  const navItems = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'products', label: 'Products & Stock', icon: Package, count: products.length },
+    { id: 'orders', label: 'Customer Orders', icon: ShoppingCart, count: orders.length },
+    { id: 'customers', label: 'Customers', icon: Users, count: customers.length },
+    { id: 'categories', label: 'Categories', icon: Layers, count: categories.length },
+    { id: 'customer-care', label: 'Customer Care', icon: Headphones },
+    { id: 'whatsapp', label: 'WhatsApp Alerts', icon: MessageCircle },
+    { id: 'account', label: 'Account & Security', icon: ShieldCheck }
+  ];
+
+  const activeNavItem = navItems.find((item) => item.id === tab) || navItems[0];
+
+  const filteredProducts = products.filter((p) => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(p.name || '').toLowerCase().includes(q) ||
+      String(p.sku || '').toLowerCase().includes(q) ||
+      String(p.category_name || '').toLowerCase().includes(q)
+    );
+  });
+
+  const lowStockProducts = [...products]
+    .filter((p) => Number(p.stock_quantity) <= 10)
+    .sort((a, b) => Number(a.stock_quantity) - Number(b.stock_quantity));
+
+  const recentOrdersPreview = (orders.length > 0 ? orders : dashboard?.recentOrders || []).slice(0, 6);
+
+  const today = new Date();
+  const currentMonthLabel = today.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+  const weekDays = [-2, -1, 0, 1, 2].map((offset) => {
+    const d = new Date(today);
+    d.setDate(today.getDate() + offset);
+    return {
+      key: d.toISOString().slice(0, 10),
+      dayName: d.toLocaleString('en-US', { weekday: 'short' }),
+      dayNum: d.getDate(),
+      isToday: offset === 0
+    };
+  });
+
+  const topSearchValue =
+    tab === 'orders'
+      ? orderSearch
+      : tab === 'customers'
+      ? customerSearch
+      : productSearch;
+
+  const topSearchPlaceholder =
+    tab === 'orders'
+      ? 'Search order #, customer, email...'
+      : tab === 'customers'
+      ? 'Search customer name, email, phone...'
+      : 'Search products, SKU, category...';
+
+  const handleTopSearchChange = (value) => {
+    if (tab === 'orders') {
+      setOrderSearch(value);
+    } else if (tab === 'customers') {
+      setCustomerSearch(value);
+    } else {
+      setProductSearch(value);
+    }
+  };
+
+  const handleTopSearchSubmit = (e) => {
+    e.preventDefault();
+    if (tab === 'dashboard' && productSearch.trim()) {
+      setTab('products');
+    }
+  };
+
+  const selectSidebarTab = (nextTab) => {
+    setTab(nextTab);
+    setSidebarOpen(false);
+  };
+
+  const showRightPanel = tab === 'dashboard';
+
   return (
-    <main className="section-block" style={{ paddingTop: 32 }}>
-      <div className="container">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 16,
-            marginBottom: 24
-          }}
-        >
-          <div>
-            <span style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--pg-sage)' }}>
-              PureGlow Store Management
+    <div className={`admin-shell ${showRightPanel ? '' : 'admin-shell-no-right'}`}>
+      <div
+        className={`admin-sidebar-backdrop ${sidebarOpen ? 'open' : ''}`}
+        onClick={() => setSidebarOpen(false)}
+      />
+
+      {/* Left Sidebar Navigation */}
+      <aside className={`admin-sidebar ${sidebarOpen ? 'open' : ''}`}>
+        <div>
+          <div className="admin-sidebar-brand">
+            <span className="admin-sidebar-logo">
+              <Flower2 size={19} strokeWidth={2} />
             </span>
-            <h1 className="font-serif" style={{ fontSize: 38, margin: 0 }}>
-              Admin Dashboard
-            </h1>
+            <div>
+              <div className="admin-sidebar-title">PureGlow</div>
+              <div className="admin-sidebar-sub">Admin Console</div>
+            </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 13.5, color: 'var(--pg-muted)' }}>
-              Signed in as <strong>{admin.email}</strong>
-            </span>
-            <button className="btn btn-outline btn-sm" onClick={logout}>
-              <LogOut size={15} /> Sign Out
+          <nav className="admin-nav-list" aria-label="Admin sections">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`admin-nav-item ${isActive ? 'active' : ''}`}
+                  onClick={() => selectSidebarTab(item.id)}
+                >
+                  <span className="admin-nav-item-left">
+                    <Icon size={17} />
+                    <span>{item.label}</span>
+                  </span>
+                  {typeof item.count === 'number' && (
+                    <span className="admin-nav-badge">{item.count}</span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="admin-sidebar-footer">
+          <Link to="/" className="admin-sidebar-action">
+            <ExternalLink size={16} />
+            <span>View Storefront</span>
+          </Link>
+          <button type="button" className="admin-sidebar-action danger" onClick={logout}>
+            <LogOut size={16} />
+            <span>Logout</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Center Main Workspace */}
+      <main className="admin-main">
+        {/* Top Action Bar */}
+        <div className="admin-topbar">
+          <div className="admin-topbar-left">
+            <button
+              type="button"
+              className="admin-mobile-toggle"
+              onClick={() => setSidebarOpen((v) => !v)}
+              aria-label="Toggle admin menu"
+            >
+              <Menu size={19} />
             </button>
+
+            <form onSubmit={handleTopSearchSubmit} className="admin-search-box">
+              <input
+                type="text"
+                placeholder={topSearchPlaceholder}
+                value={topSearchValue}
+                onChange={(e) => handleTopSearchChange(e.target.value)}
+              />
+              <Search size={16} className="admin-search-icon" />
+            </form>
+          </div>
+
+          <div className="admin-topbar-actions">
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => loadAllAdminData()}
+              disabled={refreshing}
+              title={lastSyncedAt ? `Last synced ${lastSyncedAt.toLocaleTimeString()}` : 'Refresh data'}
+            >
+              <RefreshCw size={14} /> {refreshing ? 'Syncing...' : 'Refresh'}
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={openCreateModal}>
+              <Plus size={15} /> Add New Product
+            </button>
+            {!showRightPanel && (
+              <div className="admin-profile-chip" style={{ marginLeft: 4 }}>
+                <div style={{ fontSize: 12.5, lineHeight: 1.2 }}>
+                  <div style={{ fontWeight: 700 }}>{adminDisplayName}</div>
+                  <div style={{ color: 'var(--pg-muted)', fontSize: 11 }}>{admin.email}</div>
+                </div>
+                <div className="admin-avatar-circle" style={{ width: 34, height: 34, fontSize: 12 }}>
+                  {adminInitials}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
+        {tab !== 'dashboard' && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <span style={{ fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--pg-sage)', fontWeight: 700 }}>
+                PureGlow Store Management
+              </span>
+              <h1 className="font-serif" style={{ fontSize: 32, margin: 0, lineHeight: 1.15 }}>
+                {activeNavItem.label}
+              </h1>
+            </div>
+            {lastSyncedAt && (
+              <span style={{ fontSize: 12, color: 'var(--pg-muted)' }}>
+                Auto-sync · {lastSyncedAt.toLocaleTimeString()}
+              </span>
+            )}
+          </div>
+        )}
+
         {toast.text && (
-          <div className={`alert-box ${toast.type === 'error' ? 'alert-error' : 'alert-success'}`}>
+          <div className={`alert-box ${toast.type === 'error' ? 'alert-error' : 'alert-success'}`} style={{ marginBottom: 0 }}>
             {toast.text}
           </div>
         )}
@@ -653,9 +830,8 @@ export default function AdminDashboardPage() {
         {newOrderBanner && (
           <div
             style={{
-              marginBottom: 18,
               padding: '12px 16px',
-              borderRadius: 12,
+              borderRadius: 14,
               background: '#eef6f0',
               border: '1px solid #b7d7c0',
               display: 'flex',
@@ -698,84 +874,180 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* KPI Cards */}
-        <div className="kpi-grid">
-          <div className="kpi-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--pg-sage)', fontSize: 13 }}>
-              <span>Total Revenue</span>
-              <IndianRupee size={18} />
-            </div>
-            <div className="font-serif" style={{ fontSize: 32, fontWeight: 700, marginTop: 6 }}>
-              ₹{Number(stats.total_revenue || 0).toFixed(2)}
-            </div>
-          </div>
+        {/* DASHBOARD OVERVIEW TAB */}
+        {tab === 'dashboard' && (
+          <>
+            {/* Welcome Hero Banner */}
+            <section className="admin-hero-banner">
+              <div style={{ position: 'relative', zIndex: 1, maxWidth: 460 }}>
+                <h1 className="font-serif" style={{ fontSize: 32, margin: '0 0 6px', lineHeight: 1.12 }}>
+                  {getGreeting()}, {adminDisplayName}
+                </h1>
+                <p style={{ margin: '0 0 16px', fontSize: 13.5, color: 'rgba(255, 255, 255, 0.86)', lineHeight: 1.5 }}>
+                  You have <strong>{stats.total_orders || 0}</strong> total orders and{' '}
+                  <strong>{stats.low_stock_count || 0}</strong> low-stock product alerts to review today.
+                </p>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ background: '#ffffff', color: 'var(--pg-olive-deep)', fontWeight: 700 }}
+                    onClick={() => setTab('orders')}
+                  >
+                    Review Orders
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ background: 'rgba(255,255,255,0.16)', color: '#fff', border: '1px solid rgba(255,255,255,0.28)' }}
+                    onClick={() => setTab('products')}
+                  >
+                    Manage Stock
+                  </button>
+                </div>
+              </div>
+              <div className="admin-hero-art" aria-hidden="true">
+                <Sparkles size={44} strokeWidth={1.6} />
+              </div>
+            </section>
 
-          <div className="kpi-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--pg-sage)', fontSize: 13 }}>
-              <span>Total Orders</span>
-              <ShoppingCart size={18} />
-            </div>
-            <div className="font-serif" style={{ fontSize: 32, fontWeight: 700, marginTop: 6 }}>
-              {stats.total_orders || 0}
-            </div>
-          </div>
+            {/* Quick Store Overview Row */}
+            <section>
+              <div className="admin-section-head">
+                <h2 className="admin-section-title">Store Overview</h2>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setTab('products')}>
+                  View All
+                </button>
+              </div>
+              <div className="admin-overview-grid">
+                <button type="button" className="admin-overview-card" onClick={() => setTab('orders')}>
+                  <span className="admin-overview-icon" style={{ background: '#333824' }}>
+                    <IndianRupee size={20} />
+                  </span>
+                  <div className="admin-overview-value">₹{Number(stats.total_revenue || 0).toFixed(0)}</div>
+                  <div className="admin-overview-label">Total Revenue</div>
+                </button>
 
-          <div className="kpi-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--pg-sage)', fontSize: 13 }}>
-              <span>Products / Total Stock</span>
-              <Package size={18} />
-            </div>
-            <div className="font-serif" style={{ fontSize: 32, fontWeight: 700, marginTop: 6 }}>
-              {stats.active_products || 0} <span style={{ fontSize: 16, fontWeight: 400 }}>({stats.total_units || 0} units)</span>
-            </div>
-          </div>
+                <button type="button" className="admin-overview-card" onClick={() => setTab('orders')}>
+                  <span className="admin-overview-icon" style={{ background: '#c87d54' }}>
+                    <ShoppingCart size={20} />
+                  </span>
+                  <div className="admin-overview-value">{stats.total_orders || 0}</div>
+                  <div className="admin-overview-label">Customer Orders</div>
+                </button>
 
-          <div className="kpi-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b45309', fontSize: 13 }}>
-              <span>Low Stock Alerts (&le;10)</span>
-              <AlertTriangle size={18} />
-            </div>
-            <div className="font-serif" style={{ fontSize: 32, fontWeight: 700, marginTop: 6, color: stats.low_stock_count ? '#b45309' : 'inherit' }}>
-              {stats.low_stock_count || 0}
-            </div>
-          </div>
-        </div>
+                <button type="button" className="admin-overview-card" onClick={() => setTab('products')}>
+                  <span className="admin-overview-icon" style={{ background: '#5b7247' }}>
+                    <Package size={20} />
+                  </span>
+                  <div className="admin-overview-value">{stats.active_products || 0}</div>
+                  <div className="admin-overview-label">{stats.total_units || 0} Units in Stock</div>
+                </button>
 
-        {/* Navigation Tabs */}
-        <div className="catalog-toolbar" style={{ marginBottom: 20 }}>
-          <div className="filter-pills">
-            <button className={`filter-pill ${tab === 'products' ? 'active' : ''}`} onClick={() => setTab('products')}>
-              Products &amp; Stock ({products.length})
-            </button>
-            <button className={`filter-pill ${tab === 'orders' ? 'active' : ''}`} onClick={() => setTab('orders')}>
-              Customer Orders ({orders.length})
-            </button>
-            <button className={`filter-pill ${tab === 'customers' ? 'active' : ''}`} onClick={() => setTab('customers')}>
-              Customers ({customers.length})
-            </button>
-            <button className={`filter-pill ${tab === 'categories' ? 'active' : ''}`} onClick={() => setTab('categories')}>
-              Categories ({categories.length})
-            </button>
-            <button className={`filter-pill ${tab === 'promos' ? 'active' : ''}`} onClick={() => setTab('promos')}>
-              Promo Codes ({promos.length})
-            </button>
-            <button className={`filter-pill ${tab === 'customer-care' ? 'active' : ''}`} onClick={() => setTab('customer-care')}>
-              Customer Care
-            </button>
-            <button className={`filter-pill ${tab === 'whatsapp' ? 'active' : ''}`} onClick={() => setTab('whatsapp')}>
-              WhatsApp Alerts
-            </button>
-            <button className={`filter-pill ${tab === 'account' ? 'active' : ''}`} onClick={() => setTab('account')}>
-              Account &amp; Security
-            </button>
-          </div>
+                <button type="button" className="admin-overview-card" onClick={() => setTab('customers')}>
+                  <span className="admin-overview-icon" style={{ background: '#4f7a96' }}>
+                    <Users size={20} />
+                  </span>
+                  <div className="admin-overview-value">{customers.length}</div>
+                  <div className="admin-overview-label">Customers</div>
+                </button>
 
-          {tab === 'products' && (
-            <button className="btn btn-primary btn-sm" onClick={openCreateModal}>
-              <Plus size={16} /> Add New Product
-            </button>
-          )}
-        </div>
+                <button type="button" className="admin-overview-card" onClick={() => setTab('products')}>
+                  <span className="admin-overview-icon" style={{ background: stats.low_stock_count ? '#b45309' : '#636852' }}>
+                    <AlertTriangle size={20} />
+                  </span>
+                  <div className="admin-overview-value">{stats.low_stock_count || 0}</div>
+                  <div className="admin-overview-label">Low Stock (&le;10)</div>
+                </button>
+              </div>
+            </section>
+
+            {/* Recent Orders Progress Table */}
+            <section className="admin-card">
+              <div className="admin-section-head">
+                <h2 className="admin-section-title">Order Fulfillment Progress</h2>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setTab('orders')}>
+                  View All
+                </button>
+              </div>
+
+              <div className="data-table-wrap" style={{ border: 'none' }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Customer</th>
+                      <th>Order #</th>
+                      <th>Total</th>
+                      <th>Status</th>
+                      <th style={{ textAlign: 'right' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentOrdersPreview.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', padding: 28, color: 'var(--pg-muted)' }}>
+                          No orders placed yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      recentOrdersPreview.map((ord, idx) => {
+                        const isHighlighted =
+                          highlightedOrderId === ord.id || (highlightedOrderId === null && idx === 1);
+                        return (
+                          <tr
+                            key={ord.id}
+                            className={`admin-table-row-clickable ${isHighlighted ? 'admin-table-row-highlight' : ''}`}
+                            onClick={() => setHighlightedOrderId(ord.id)}
+                          >
+                            <td>
+                              <strong>{ord.customer_name}</strong>
+                              <div style={{ fontSize: 11.5, opacity: isHighlighted ? 0.85 : 0.7 }}>
+                                {ord.customer_email}
+                              </div>
+                            </td>
+                            <td style={{ fontWeight: 600 }}>{ord.order_number}</td>
+                            <td>
+                              <strong>₹{Number(ord.total_amount || 0).toFixed(2)}</strong>
+                            </td>
+                            <td>
+                              <span
+                                className={`status-badge status-${ord.order_status}`}
+                                style={
+                                  isHighlighted
+                                    ? { background: 'rgba(255,255,255,0.2)', color: '#fff' }
+                                    : undefined
+                                }
+                              >
+                                {ord.order_status}
+                              </span>
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                style={
+                                  isHighlighted
+                                    ? { borderColor: 'rgba(255,255,255,0.45)', background: 'transparent' }
+                                    : undefined
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openOrderDetail(ord.id);
+                                }}
+                              >
+                                <Eye size={14} /> View
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
 
         {/* PRODUCTS & INVENTORY TAB */}
         {tab === 'products' && (
@@ -793,7 +1065,14 @@ export default function AdminDashboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {products.map((p) => {
+                {filteredProducts.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: 28, color: 'var(--pg-muted)' }}>
+                      No products match &ldquo;{productSearch}&rdquo;.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredProducts.map((p) => {
                   const draft = inlineDrafts[p.id] || {};
                   return (
                     <tr key={p.id}>
@@ -886,7 +1165,8 @@ export default function AdminDashboardPage() {
                       </td>
                     </tr>
                   );
-                })}
+                })
+                )}
               </tbody>
             </table>
           </div>
@@ -1254,111 +1534,6 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* PROMO CODES TAB */}
-        {tab === 'promos' && (
-          <div className="checkout-grid">
-            <div className="data-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Code</th>
-                    <th>Discount</th>
-                    <th>Min Order</th>
-                    <th>Status</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {promos.map((pr) => (
-                    <tr key={pr.id}>
-                      <td>
-                        <strong>{pr.code}</strong>
-                      </td>
-                      <td>
-                        {pr.discount_type === 'percent'
-                          ? `${Number(pr.discount_value)}% OFF`
-                          : `₹${Number(pr.discount_value).toFixed(2)} OFF`}
-                      </td>
-                      <td>₹{Number(pr.min_order_amount).toFixed(2)}</td>
-                      <td>
-                        <span className={`status-badge ${pr.is_active ? 'status-confirmed' : 'status-cancelled'}`}>
-                          {pr.is_active ? 'Active' : 'Disabled'}
-                        </span>
-                      </td>
-                      <td>
-                        <button
-                          className="btn btn-outline btn-sm"
-                          onClick={async () => {
-                            await api.togglePromo(pr.id, !pr.is_active);
-                            await loadAllAdminData();
-                          }}
-                        >
-                          {pr.is_active ? 'Disable' : 'Enable'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <form onSubmit={handleCreatePromo} className="panel-card">
-              <h3 className="font-serif" style={{ fontSize: 24, margin: '0 0 14px' }}>
-                <Tag size={18} /> Create Promo Code
-              </h3>
-              <div className="field-group">
-                <label>Code *</label>
-                <input
-                  className="input-control"
-                  required
-                  placeholder="SPRING20"
-                  value={newPromo.code}
-                  onChange={(e) => setNewPromo({ ...newPromo, code: e.target.value.toUpperCase() })}
-                />
-              </div>
-              <div className="form-grid-2">
-                <div className="field-group">
-                  <label>Type</label>
-                  <select
-                    className="select-control"
-                    value={newPromo.discount_type}
-                    onChange={(e) => setNewPromo({ ...newPromo, discount_type: e.target.value })}
-                  >
-                    <option value="percent">Percent (%)</option>
-                    <option value="fixed">Fixed (₹)</option>
-                  </select>
-                </div>
-                <div className="field-group">
-                  <label>Value *</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="1"
-                    className="input-control"
-                    required
-                    value={newPromo.discount_value}
-                    onChange={(e) => setNewPromo({ ...newPromo, discount_value: e.target.value })}
-                  />
-                </div>
-              </div>
-              <div className="field-group">
-                <label>Minimum Order (₹)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  className="input-control"
-                  value={newPromo.min_order_amount}
-                  onChange={(e) => setNewPromo({ ...newPromo, min_order_amount: e.target.value })}
-                />
-              </div>
-              <button type="submit" className="btn btn-primary btn-sm">
-                <Plus size={15} /> Create Promo Code
-              </button>
-            </form>
-          </div>
-        )}
-
         {/* CUSTOMER CARE CONTACT TAB */}
         {tab === 'customer-care' && (
           <div className="split-layout">
@@ -1703,7 +1878,183 @@ export default function AdminDashboardPage() {
             </div>
           </div>
         )}
-      </div>
+      </main>
+
+      {/* Right Summary & Activity Panel (shown on Dashboard Overview) */}
+      {showRightPanel && (
+        <aside className="admin-right-panel">
+          <div className="admin-profile-bar">
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setTab('account')}
+                title="Account & Security Settings"
+                aria-label="Account Settings"
+              >
+                <Settings size={17} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setTab('orders')}
+                title="View Customer Orders"
+                aria-label="Order Alerts"
+              >
+                <Bell size={17} />
+                {newOrderBanner && <span className="badge-count">!</span>}
+              </button>
+            </div>
+
+            <div className="admin-profile-chip">
+              <div style={{ fontSize: 12.5, lineHeight: 1.25 }}>
+                <div style={{ fontWeight: 700 }}>{adminDisplayName}</div>
+                <div style={{ color: 'var(--pg-muted)', fontSize: 11 }}>{admin.email}</div>
+              </div>
+              <div className="admin-avatar-circle">{adminInitials}</div>
+            </div>
+          </div>
+
+          {/* Schedule / Store Activity Calendar Strip */}
+          <div>
+            <div className="admin-section-head">
+              <h3 className="admin-section-title" style={{ fontSize: 14.5 }}>Store Calendar</h3>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: 11.5,
+                  padding: '4px 9px',
+                  borderRadius: 8,
+                  background: '#f7f3ed',
+                  color: 'var(--pg-olive-deep)',
+                  fontWeight: 600
+                }}
+              >
+                <Calendar size={13} /> {currentMonthLabel}
+              </span>
+            </div>
+            <div className="admin-week-strip">
+              {weekDays.map((d) => (
+                <div key={d.key} className={`admin-day-pill ${d.isToday ? 'today' : ''}`}>
+                  <span>{d.dayName}</span>
+                  <strong>{d.dayNum}</strong>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Recent Customer Orders */}
+          <div>
+            <div className="admin-section-head">
+              <h3 className="admin-section-title" style={{ fontSize: 14.5 }}>Recent Orders</h3>
+              <button type="button" className="text-link-btn" style={{ fontSize: 12 }} onClick={() => setTab('orders')}>
+                View All
+              </button>
+            </div>
+            <div className="admin-mini-list">
+              {recentOrdersPreview.length === 0 ? (
+                <div style={{ fontSize: 12.5, color: 'var(--pg-muted)' }}>No orders yet.</div>
+              ) : (
+                recentOrdersPreview.slice(0, 5).map((ord) => {
+                  const initials = String(ord.customer_name || 'PG')
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((n) => n[0]?.toUpperCase() || '')
+                    .join('');
+                  return (
+                    <div key={ord.id} className="admin-mini-row">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                        <span className="admin-mini-avatar">{initials || 'PG'}</span>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {ord.customer_name}
+                          </div>
+                          <div style={{ fontSize: 11, color: 'var(--pg-muted)' }}>
+                            {ord.order_number} · ₹{Number(ord.total_amount || 0).toFixed(0)}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 30, height: 30 }}
+                          onClick={() => openOrderDetail(ord.id)}
+                          title="View order"
+                        >
+                          <Eye size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 30, height: 30, color: '#1b6e3a' }}
+                          onClick={() => handleSendWhatsApp(ord.id)}
+                          title="Send on WhatsApp"
+                        >
+                          <MessageCircle size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Low Stock / Restock Queue */}
+          <div>
+            <div className="admin-section-head">
+              <h3 className="admin-section-title" style={{ fontSize: 14.5 }}>Low Stock Alerts</h3>
+              <button type="button" className="text-link-btn" style={{ fontSize: 12 }} onClick={() => setTab('products')}>
+                View All
+              </button>
+            </div>
+            {lowStockProducts.length === 0 ? (
+              <div style={{ fontSize: 12.5, color: 'var(--pg-success)', background: '#e9f5ed', padding: '10px 12px', borderRadius: 10 }}>
+                All products are well stocked!
+              </div>
+            ) : (
+              <div className="admin-restock-grid">
+                {lowStockProducts.slice(0, 3).map((p) => (
+                  <div key={p.id} className="admin-restock-card">
+                    <img
+                      src={p.image_url}
+                      alt={p.name}
+                      style={{ width: 38, height: 38, borderRadius: '50%', objectFit: 'cover' }}
+                    />
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        lineHeight: 1.2,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden'
+                      }}
+                    >
+                      {p.name}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: '#b45309', fontWeight: 700 }}>
+                      {p.stock_quantity} left
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ padding: '4px 8px', fontSize: 10.5, width: '100%', justifyContent: 'center' }}
+                      onClick={() => openEditModal(p)}
+                    >
+                      Restock
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
 
       {/* Add / Edit Product Modal */}
       {productModalOpen && (
@@ -2072,14 +2423,6 @@ export default function AdminDashboardPage() {
                       <span style={{ color: 'var(--pg-muted)' }}>Subtotal</span>
                       <span>₹{Number(selectedOrder.subtotal).toFixed(2)}</span>
                     </div>
-                    {Number(selectedOrder.discount_amount) > 0 && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--pg-success)' }}>
-                        <span>
-                          Discount {selectedOrder.promo_code ? `(${selectedOrder.promo_code})` : ''}
-                        </span>
-                        <span>-₹{Number(selectedOrder.discount_amount).toFixed(2)}</span>
-                      </div>
-                    )}
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span style={{ color: 'var(--pg-muted)' }}>Shipping</span>
                       <span>
@@ -2320,62 +2663,9 @@ export default function AdminDashboardPage() {
               </table>
             </div>
 
-            {/* WhatsApp Order Notification & Sharing */}
-            <div
-              style={{
-                marginTop: 18,
-                padding: 16,
-                borderRadius: 12,
-                background: '#eef6f0',
-                border: '1px solid #b7d7c0',
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14, color: '#1b6e3a' }}>
-                  <MessageCircle size={16} /> WhatsApp Order Details
-                </div>
-                <div style={{ fontSize: 12.5, color: 'var(--pg-muted)', marginTop: 2 }}>
-                  Send this order summary to your admin WhatsApp (uses your configured Admin WhatsApp Alerts number by default, or enter another number below).
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <input
-                  className="input-control"
-                  placeholder="Optional # e.g. 919876543210"
-                  value={whatsappTargetPhone}
-                  onChange={(e) => setWhatsappTargetPhone(e.target.value)}
-                  style={{ width: 205, padding: '7px 10px', fontSize: 13 }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => handleSendWhatsApp(selectedOrder.id, whatsappTargetPhone)}
-                  disabled={sendingWhatsAppId === selectedOrder.id}
-                  style={{ background: '#1b6e3a', borderColor: '#1b6e3a' }}
-                >
-                  <MessageCircle size={14} />
-                  {sendingWhatsAppId === selectedOrder.id ? 'Sending...' : 'Send to WhatsApp'}
-                </button>
-                {selectedOrder.whatsapp_message && (
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={() => handleCopyWhatsAppSummary(selectedOrder.whatsapp_message)}
-                  >
-                    <Copy size={14} /> Copy Text
-                  </button>
-                )}
-              </div>
-            </div>
           </div>
         </div>
       )}
-    </main>
+    </div>
   );
 }

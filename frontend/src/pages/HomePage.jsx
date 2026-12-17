@@ -12,6 +12,7 @@ import {
   Truck
 } from 'lucide-react';
 import { api } from '../api/client';
+import { useCart } from '../context/CartContext';
 import ProductCard from '../components/ProductCard';
 import ProductModal from '../components/ProductModal';
 
@@ -47,12 +48,14 @@ const BLOG_POSTS = [
 
 export default function HomePage({ externalSearch }) {
   const location = useLocation();
+  const { wishlist } = useCart();
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [wishlistOnly, setWishlistOnly] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState('featured');
   const [selectedProduct, setSelectedProduct] = useState(null);
@@ -62,6 +65,12 @@ export default function HomePage({ externalSearch }) {
     const params = new URLSearchParams(location.search);
     const q = params.get('search');
     if (q !== null) setSearchTerm(q);
+    const wl = params.get('wishlist');
+    setWishlistOnly(wl === '1');
+    if (wl === '1') {
+      const el = document.getElementById('shop-catalog');
+      if (el) el.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [location.search]);
 
   useEffect(() => {
@@ -103,9 +112,14 @@ export default function HomePage({ externalSearch }) {
     };
   }, [selectedCategory, searchTerm, sortBy]);
 
+  const displayedProducts = wishlistOnly
+    ? products.filter((p) => wishlist.includes(p.id))
+    : products;
+
   const bestSellers = products.filter((p) => p.is_best_seller).slice(0, 4);
 
   const handleCategorySelect = (slug) => {
+    setWishlistOnly(false);
     setSelectedCategory(slug);
     const el = document.getElementById('shop-catalog');
     if (el) el.scrollIntoView({ behavior: 'smooth' });
@@ -216,7 +230,7 @@ export default function HomePage({ externalSearch }) {
               Up to <span>40% OFF</span>
             </h2>
             <p className="offer-sub">
-              Your Favorite Beauty Products · Use code <strong>GLOW40</strong> on orders ₹100+
+              Your Favorite Beauty Products · Handpicked Botanical Favorites
             </p>
             <a href="#shop-catalog" className="btn btn-cream">
               Shop Now <ArrowRight size={16} />
@@ -267,16 +281,33 @@ export default function HomePage({ externalSearch }) {
           <div className="catalog-toolbar">
             <div className="filter-pills">
               <button
-                className={`filter-pill ${selectedCategory === 'all' ? 'active' : ''}`}
-                onClick={() => setSelectedCategory('all')}
+                className={`filter-pill ${selectedCategory === 'all' && !wishlistOnly ? 'active' : ''}`}
+                onClick={() => {
+                  setWishlistOnly(false);
+                  setSelectedCategory('all');
+                }}
               >
                 All Products
               </button>
+              {wishlist.length > 0 && (
+                <button
+                  className={`filter-pill ${wishlistOnly ? 'active' : ''}`}
+                  onClick={() => {
+                    setWishlistOnly((prev) => !prev);
+                    setSelectedCategory('all');
+                  }}
+                >
+                  Saved Wishlist ({wishlist.length})
+                </button>
+              )}
               {categories.map((cat) => (
                 <button
                   key={cat.id}
-                  className={`filter-pill ${selectedCategory === cat.slug ? 'active' : ''}`}
-                  onClick={() => setSelectedCategory(cat.slug)}
+                  className={`filter-pill ${selectedCategory === cat.slug && !wishlistOnly ? 'active' : ''}`}
+                  onClick={() => {
+                    setWishlistOnly(false);
+                    setSelectedCategory(cat.slug);
+                  }}
                 >
                   {cat.name}
                 </button>
@@ -310,12 +341,17 @@ export default function HomePage({ externalSearch }) {
             <div style={{ textAlign: 'center', padding: 48, color: 'var(--pg-muted)' }}>
               Loading botanical collection...
             </div>
-          ) : products.length === 0 ? (
+          ) : displayedProducts.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 48, background: 'var(--pg-white)', borderRadius: 16, border: '1px solid var(--pg-border)' }}>
-              <p style={{ margin: '0 0 12px', color: 'var(--pg-muted)' }}>No cosmetics matched your search or filter.</p>
+              <p style={{ margin: '0 0 12px', color: 'var(--pg-muted)' }}>
+                {wishlistOnly
+                  ? 'Your wishlist has no matching products right now.'
+                  : 'No cosmetics matched your search or filter.'}
+              </p>
               <button
                 className="btn btn-outline btn-sm"
                 onClick={() => {
+                  setWishlistOnly(false);
                   setSelectedCategory('all');
                   setSearchTerm('');
                 }}
@@ -325,7 +361,7 @@ export default function HomePage({ externalSearch }) {
             </div>
           ) : (
             <div className="product-grid">
-              {products.map((prod) => (
+              {displayedProducts.map((prod) => (
                 <ProductCard key={prod.id} product={prod} onQuickView={setSelectedProduct} />
               ))}
             </div>

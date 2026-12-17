@@ -31,24 +31,10 @@ function generateTransactionId(method) {
   return `${prefix}-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 }
 
-function computeShipping(subtotalAfterDiscount) {
+function computeShipping(subtotal) {
   // Free shipping on orders ₹50+ (matching storefront banner)
-  if (subtotalAfterDiscount <= 0) return 0;
-  return subtotalAfterDiscount >= 50 ? 0 : 5.99;
-}
-
-function computePromoDiscount(subtotal, promoRow) {
-  if (!promoRow || !promoRow.is_active) return 0;
-  if (promoRow.expires_at && new Date(promoRow.expires_at) < new Date()) return 0;
-  if (subtotal < Number(promoRow.min_order_amount || 0)) return 0;
-
-  let discount = 0;
-  if (promoRow.discount_type === 'percent') {
-    discount = subtotal * (Number(promoRow.discount_value) / 100);
-  } else {
-    discount = Number(promoRow.discount_value);
-  }
-  return roundMoney(Math.min(subtotal, Math.max(0, discount)));
+  if (subtotal <= 0) return 0;
+  return subtotal >= 50 ? 0 : 5.99;
 }
 
 module.exports = {
@@ -57,6 +43,5 @@ module.exports = {
   detectCardBrand,
   generateOrderNumber,
   generateTransactionId,
-  computeShipping,
-  computePromoDiscount
+  computeShipping
 };
