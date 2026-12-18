@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS customers (
   email VARCHAR(160) NOT NULL UNIQUE,
   phone VARCHAR(40) DEFAULT NULL,
   password_hash VARCHAR(255) NOT NULL,
+  token_version INT NOT NULL DEFAULT 0,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS products (
 CREATE TABLE IF NOT EXISTS orders (
   id INT AUTO_INCREMENT PRIMARY KEY,
   order_number VARCHAR(40) NOT NULL UNIQUE,
+  customer_id INT DEFAULT NULL,
   customer_name VARCHAR(160) NOT NULL,
   customer_email VARCHAR(160) NOT NULL,
   customer_phone VARCHAR(40) NOT NULL,
@@ -77,7 +79,7 @@ CREATE TABLE IF NOT EXISTS orders (
   city VARCHAR(100) NOT NULL,
   state VARCHAR(100) NOT NULL,
   postal_code VARCHAR(30) NOT NULL,
-  country VARCHAR(100) NOT NULL DEFAULT 'United States',
+  country VARCHAR(100) NOT NULL DEFAULT 'India',
   delivery_notes VARCHAR(500) DEFAULT NULL,
   subtotal DECIMAL(10, 2) NOT NULL,
   shipping_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
@@ -85,21 +87,25 @@ CREATE TABLE IF NOT EXISTS orders (
   order_status ENUM('pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled') NOT NULL DEFAULT 'confirmed',
   payment_status ENUM('pending', 'paid', 'failed', 'refunded') NOT NULL DEFAULT 'paid',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_orders_customer_id (customer_id),
+  CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL
 );
 
 -- 5. Order items table
 CREATE TABLE IF NOT EXISTS order_items (
   id INT AUTO_INCREMENT PRIMARY KEY,
   order_id INT NOT NULL,
-  product_id INT NOT NULL,
+  product_id INT DEFAULT NULL,
   product_name VARCHAR(180) NOT NULL,
+  product_sku VARCHAR(64) DEFAULT NULL,
+  variant_label VARCHAR(60) DEFAULT NULL,
   product_image VARCHAR(500) DEFAULT NULL,
   unit_price DECIMAL(10, 2) NOT NULL,
   quantity INT NOT NULL,
   line_total DECIMAL(10, 2) NOT NULL,
   CONSTRAINT fk_order_items_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
-  CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
+  CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
 );
 
 -- 6. Online payments table

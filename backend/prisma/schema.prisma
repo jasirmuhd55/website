@@ -60,8 +60,10 @@ model Customer {
   email         String   @unique @db.VarChar(160)
   phone         String?  @db.VarChar(40)
   password_hash String   @db.VarChar(255)
+  token_version Int      @default(0)
   created_at    DateTime @default(now()) @db.Timestamp(0)
   updated_at    DateTime @default(now()) @updatedAt @db.Timestamp(0)
+  orders        Order[]
 
   @@map("customers")
 }
@@ -109,6 +111,7 @@ model Product {
 model Order {
   id              Int           @id @default(autoincrement())
   order_number    String        @unique @db.VarChar(40)
+  customer_id     Int?
   customer_name   String        @db.VarChar(160)
   customer_email  String        @db.VarChar(160)
   customer_phone  String        @db.VarChar(40)
@@ -117,7 +120,7 @@ model Order {
   city            String        @db.VarChar(100)
   state           String        @db.VarChar(100)
   postal_code     String        @db.VarChar(30)
-  country         String        @default("United States") @db.VarChar(100)
+  country         String        @default("India") @db.VarChar(100)
   delivery_notes  String?       @db.VarChar(500)
   subtotal        Decimal       @db.Decimal(10, 2)
   shipping_amount Decimal       @default(0.00) @db.Decimal(10, 2)
@@ -126,23 +129,27 @@ model Order {
   payment_status  PaymentStatus @default(paid)
   created_at      DateTime      @default(now()) @db.Timestamp(0)
   updated_at      DateTime      @default(now()) @updatedAt @db.Timestamp(0)
+  customer        Customer?     @relation(fields: [customer_id], references: [id], onDelete: SetNull)
   items           OrderItem[]
   payments        Payment[]
 
+  @@index([customer_id])
   @@map("orders")
 }
 
 model OrderItem {
-  id            Int     @id @default(autoincrement())
+  id            Int      @id @default(autoincrement())
   order_id      Int
-  product_id    Int
-  product_name  String  @db.VarChar(180)
-  product_image String? @db.VarChar(500)
-  unit_price    Decimal @db.Decimal(10, 2)
+  product_id    Int?
+  product_name  String   @db.VarChar(180)
+  product_sku   String?  @db.VarChar(64)
+  variant_label String?  @db.VarChar(60)
+  product_image String?  @db.VarChar(500)
+  unit_price    Decimal  @db.Decimal(10, 2)
   quantity      Int
-  line_total    Decimal @db.Decimal(10, 2)
-  order         Order   @relation(fields: [order_id], references: [id], onDelete: Cascade)
-  product       Product @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  line_total    Decimal  @db.Decimal(10, 2)
+  order         Order    @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  product       Product? @relation(fields: [product_id], references: [id], onDelete: SetNull)
 
   @@map("order_items")
 }

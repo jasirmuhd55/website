@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
-import { ArrowLeft, CreditCard, MapPin, Package, RefreshCw, ShoppingBag } from 'lucide-react';
+import { Link, Navigate, useLocation } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, CreditCard, MapPin, Package, RefreshCw, ShoppingBag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api/client';
 
 export default function CustomerOrdersPage() {
   const { user, isAdmin, loading: authLoading } = useAuth();
+  const location = useLocation();
+  const recentOrder = location.state?.recentOrder || null;
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -76,6 +78,16 @@ export default function CustomerOrdersPage() {
             <RefreshCw size={14} /> {loading ? 'Refreshing...' : 'Refresh Orders'}
           </button>
         </div>
+
+        {recentOrder && (
+          <div className="alert-box alert-success" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <CheckCircle2 size={18} />
+            <span>
+              Order <strong>{recentOrder.order_number}</strong> confirmed! Payment of{' '}
+              <strong>₹{Number(recentOrder.total_amount).toFixed(2)}</strong> was received.
+            </span>
+          </div>
+        )}
 
         {error && <div className="alert-box alert-error">{error}</div>}
 

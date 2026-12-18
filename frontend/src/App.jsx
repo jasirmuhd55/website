@@ -10,6 +10,7 @@ import CheckoutPage from './pages/CheckoutPage';
 import LoginPage from './pages/LoginPage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 import CustomerOrdersPage from './pages/CustomerOrdersPage';
+import OrderConfirmationPage from './pages/OrderConfirmationPage';
 
 function AppShell() {
   const [navSearch, setNavSearch] = useState(undefined);
@@ -34,6 +35,7 @@ function AppShell() {
         <Routes>
           <Route path="/" element={<HomePage externalSearch={navSearch} />} />
           <Route path="/checkout" element={<CheckoutPage />} />
+          <Route path="/order-confirmation" element={<OrderConfirmationPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/orders" element={<CustomerOrdersPage />} />
           <Route path="/admin/login" element={<Navigate to="/login" replace />} />

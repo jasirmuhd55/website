@@ -228,7 +228,9 @@ async function deliverWhatsAppMessage({ message, recipient, config, order = null
     }
   }
 
-  console.log(`[WHATSAPP SANDBOX] ${logLabel} formatted for WhatsApp:\n${message}`);
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`[WHATSAPP SANDBOX] ${logLabel} ready for WhatsApp link delivery.`);
+  }
   return {
     delivered: false,
     mode: 'link',

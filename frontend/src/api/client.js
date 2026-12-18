@@ -1,26 +1,51 @@
 const API_BASE = '/api';
 
-export function getStoredToken() {
-  return (
-    localStorage.getItem('pureglow_auth_token') ||
-    localStorage.getItem('pureglow_admin_token')
-  );
+const SKIP_REFRESH_PATHS = new Set([
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/logout',
+  '/admin/login'
+]);
+
+let refreshInFlight = null;
+
+async function refreshAccessCookie() {
+  if (!refreshInFlight) {
+    refreshInFlight = fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' }
+    })
+      .then((res) => res.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
 }
 
-async function request(path, options = {}) {
-  const token = getStoredToken();
+async function request(path, options = {}, _retried = false) {
   const isFormData = options.body instanceof FormData;
 
   const headers = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {})
   };
 
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
+    credentials: 'include',
     headers
   });
+
+  if (res.status === 401 && !_retried && !SKIP_REFRESH_PATHS.has(path)) {
+    const refreshed = await refreshAccessCookie();
+    if (refreshed) {
+      return request(path, options, true);
+    }
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -32,15 +57,22 @@ async function request(path, options = {}) {
 export const api = {
   // Storefront
   getCategories: () => request('/categories'),
-  getProducts: (params = {}) => {
+  getProducts: (params = {}, fetchOptions = {}) => {
     const qs = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
     });
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request(`/products${suffix}`);
+    return request(`/products${suffix}`, fetchOptions);
   },
   getProduct: (idOrSlug) => request(`/products/${idOrSlug}`),
+  validateCart: (items) =>
+    request('/orders/cart/validate', {
+      method: 'POST',
+      body: JSON.stringify({
+        items: items.map((i) => ({ productId: i.id, quantity: i.quantity }))
+      })
+    }),
   sendCheckoutEmailOtp: (email) =>
     request('/orders/email-verification/send', {
       method: 'POST',
@@ -63,7 +95,7 @@ export const api = {
       body: JSON.stringify(payload)
     }),
 
-  // Unified Auth (Customer & Admin)
+  // Unified Auth (Customer & Admin via HttpOnly cookies)
   login: (email, password) =>
     request('/auth/login', {
       method: 'POST',
@@ -74,13 +106,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
-  checkEmail: (email) =>
-    request('/auth/check-email', {
-      method: 'POST',
-      body: JSON.stringify({ email })
+  logout: () =>
+    request('/auth/logout', {
+      method: 'POST'
     }),
   authMe: () => request('/auth/me'),
   getMyOrders: () => request('/auth/orders'),
+  getMyOrderById: (id) => request(`/auth/orders/${id}`),
 
   // Admin
   adminLogin: (email, password) =>

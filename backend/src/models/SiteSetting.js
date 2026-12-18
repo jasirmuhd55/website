@@ -21,62 +21,38 @@ const DEFAULT_CUSTOMER_CARE = {
   phone: '+91 98765 43210'
 };
 
-let tableEnsured = false;
-
 const SiteSettingModel = {
-  async ensureTable() {
-    if (tableEnsured) return;
-    await prisma.$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS site_settings (
-        setting_key VARCHAR(80) PRIMARY KEY,
-        setting_value TEXT NOT NULL,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-      )
-    `);
-    // Ensure older VARCHAR(255) installations can store longer API tokens
-    await prisma.$executeRawUnsafe(`
-      ALTER TABLE site_settings MODIFY COLUMN setting_value TEXT NOT NULL
-    `).catch(() => {});
-    tableEnsured = true;
-  },
-
   async seedDefaults() {
-    await this.ensureTable();
     const defaults = [
-      [CUSTOMER_CARE_EMAIL_KEY, DEFAULT_CUSTOMER_CARE.email],
-      [CUSTOMER_CARE_PHONE_KEY, DEFAULT_CUSTOMER_CARE.phone],
-      [WHATSAPP_KEYS.autoEnabled, 'true'],
-      [WHATSAPP_KEYS.provider, 'auto']
+      { setting_key: CUSTOMER_CARE_EMAIL_KEY, setting_value: DEFAULT_CUSTOMER_CARE.email },
+      { setting_key: CUSTOMER_CARE_PHONE_KEY, setting_value: DEFAULT_CUSTOMER_CARE.phone },
+      { setting_key: WHATSAPP_KEYS.autoEnabled, setting_value: 'true' },
+      { setting_key: WHATSAPP_KEYS.provider, setting_value: 'auto' }
     ];
 
-    for (const [key, value] of defaults) {
-      await prisma.$executeRaw`
-        INSERT INTO site_settings (setting_key, setting_value)
-        VALUES (${key}, ${value})
-        ON DUPLICATE KEY UPDATE setting_value = setting_value
-      `;
-    }
+    await prisma.siteSetting.createMany({
+      data: defaults,
+      skipDuplicates: true
+    });
   },
 
   async getMap(keys) {
-    await this.ensureTable();
-    const rows = await prisma.$queryRawUnsafe(
-      `SELECT setting_key, setting_value FROM site_settings WHERE setting_key IN (${keys.map(() => '?').join(',')})`,
-      ...keys
-    );
-    return new Map((rows || []).map((r) => [r.setting_key, r.setting_value]));
+    const rows = await prisma.siteSetting.findMany({
+      where: { setting_key: { in: keys } },
+      select: { setting_key: true, setting_value: true }
+    });
+    return new Map(rows.map((r) => [r.setting_key, r.setting_value]));
   },
 
   async upsertPairs(pairs) {
-    await this.ensureTable();
     if (!pairs.length) return;
     await prisma.$transaction(
       pairs.map(([key, value]) =>
-        prisma.$executeRaw`
-          INSERT INTO site_settings (setting_key, setting_value)
-          VALUES (${key}, ${String(value)})
-          ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
-        `
+        prisma.siteSetting.upsert({
+          where: { setting_key: key },
+          create: { setting_key: key, setting_value: String(value) },
+          update: { setting_value: String(value) }
+        })
       )
     );
   },

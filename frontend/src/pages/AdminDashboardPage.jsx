@@ -286,6 +286,7 @@ export default function AdminDashboardPage() {
   };
 
   const handleSendWhatsApp = async (orderId, phoneOverride = '') => {
+    if (sendingWhatsAppId === orderId) return;
     setSendingWhatsAppId(orderId);
     try {
       const res = await api.sendOrderToWhatsApp(orderId, phoneOverride.trim());
@@ -497,7 +498,7 @@ export default function AdminDashboardPage() {
         ...(passwordChanged ? { newPassword: accountForm.newPassword } : {})
       };
       const res = await api.updateAdminAccount(payload);
-      updateSession(res.token, res.user || res.admin);
+      updateSession(res.user || res.admin);
       setAccountForm({
         currentPassword: '',
         newEmail: (res.user || res.admin)?.email || cleanEmail,
@@ -1989,7 +1990,14 @@ export default function AdminDashboardPage() {
                         <button
                           type="button"
                           className="icon-btn"
-                          style={{ width: 30, height: 30, color: '#1b6e3a' }}
+                          style={{
+                            width: 30,
+                            height: 30,
+                            color: '#1b6e3a',
+                            opacity: sendingWhatsAppId === ord.id ? 0.5 : 1,
+                            cursor: sendingWhatsAppId === ord.id ? 'wait' : 'pointer'
+                          }}
+                          disabled={sendingWhatsAppId === ord.id}
                           onClick={() => handleSendWhatsApp(ord.id)}
                           title="Send on WhatsApp"
                         >

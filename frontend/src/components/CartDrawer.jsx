@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Minus, Plus, ShoppingBag, Trash2, X, ArrowRight } from 'lucide-react';
+import { Loader2, Minus, Plus, ShoppingBag, Trash2, X, ArrowRight } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 
 export default function CartDrawer() {
@@ -8,6 +8,9 @@ export default function CartDrawer() {
     items,
     isDrawerOpen,
     setIsDrawerOpen,
+    updatingIds,
+    cartNotice,
+    syncCartWithServer,
     updateQuantity,
     removeItem,
     subtotal,
@@ -16,6 +19,12 @@ export default function CartDrawer() {
   } = useCart();
 
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (isDrawerOpen && items.length > 0) {
+      syncCartWithServer();
+    }
+  }, [isDrawerOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!isDrawerOpen) return null;
 
@@ -58,6 +67,21 @@ export default function CartDrawer() {
             : `Add ₹${remainingForFreeShipping.toFixed(2)} more to enjoy FREE shipping.`}
         </div>
 
+        {cartNotice && (
+          <div
+            style={{
+              padding: '9px 22px',
+              background: '#fff8eb',
+              borderBottom: '1px solid #eed9b0',
+              color: '#6b4e16',
+              fontSize: 12.5,
+              fontWeight: 600
+            }}
+          >
+            {cartNotice}
+          </div>
+        )}
+
         <div style={{ flex: 1, overflowY: 'auto', padding: '18px 22px' }}>
           {items.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '48px 16px', color: 'var(--pg-muted)' }}>
@@ -69,71 +93,89 @@ export default function CartDrawer() {
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {items.map((item) => (
-                <div
-                  key={item.id}
-                  style={{
-                    display: 'flex',
-                    gap: 12,
-                    background: 'var(--pg-white)',
-                    border: '1px solid var(--pg-border)',
-                    borderRadius: 12,
-                    padding: 10
-                  }}
-                >
-                  <img
-                    src={item.image_url}
-                    alt={item.name}
-                    style={{ width: 72, height: 72, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
-                  />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <strong style={{ fontSize: 14 }}>{item.name}</strong>
-                      <button
-                        onClick={() => removeItem(item.id)}
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#8a8275' }}
-                        aria-label={`Remove ${item.name}`}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--pg-muted)', marginBottom: 8 }}>
-                      {item.size_label || 'Standard'} · ₹{Number(item.price).toFixed(2)}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          border: '1px solid var(--pg-border)',
-                          borderRadius: 999,
-                          background: 'var(--pg-ivory)'
-                        }}
-                      >
+              {items.map((item) => {
+                const isUpdating = updatingIds.includes(item.id);
+                const atStockLimit = item.quantity >= item.stock_quantity;
+
+                return (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: 'flex',
+                      gap: 12,
+                      background: 'var(--pg-white)',
+                      border: '1px solid var(--pg-border)',
+                      borderRadius: 12,
+                      padding: 10
+                    }}
+                  >
+                    <img
+                      src={item.image_url}
+                      alt={item.name}
+                      style={{ width: 72, height: 72, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                        <strong style={{ fontSize: 14 }}>{item.name}</strong>
                         <button
-                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                          style={{ border: 'none', background: 'none', padding: '4px 10px', cursor: 'pointer' }}
+                          onClick={() => removeItem(item.id)}
+                          disabled={isUpdating}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#8a8275' }}
+                          aria-label={`Remove ${item.name}`}
                         >
-                          <Minus size={13} />
-                        </button>
-                        <span style={{ fontSize: 13, fontWeight: 600, minWidth: 20, textAlign: 'center' }}>
-                          {item.quantity}
-                        </span>
-                        <button
-                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                          disabled={item.quantity >= item.stock_quantity}
-                          style={{ border: 'none', background: 'none', padding: '4px 10px', cursor: 'pointer' }}
-                        >
-                          <Plus size={13} />
+                          <Trash2 size={15} />
                         </button>
                       </div>
-                      <strong style={{ fontSize: 14 }}>
-                        ₹{(Number(item.price) * item.quantity).toFixed(2)}
-                      </strong>
+                      <div style={{ fontSize: 12, color: 'var(--pg-muted)', marginBottom: 8 }}>
+                        {item.size_label || 'Standard'} · ₹{Number(item.price).toFixed(2)}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            border: '1px solid var(--pg-border)',
+                            borderRadius: 999,
+                            background: 'var(--pg-ivory)',
+                            opacity: isUpdating ? 0.7 : 1
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                            disabled={isUpdating}
+                            style={{ border: 'none', background: 'none', padding: '4px 10px', cursor: isUpdating ? 'wait' : 'pointer' }}
+                            aria-label="Decrease quantity"
+                          >
+                            <Minus size={13} />
+                          </button>
+                          <span style={{ fontSize: 13, fontWeight: 600, minWidth: 24, textAlign: 'center', display: 'inline-flex', justifyContent: 'center' }}>
+                            {isUpdating ? <Loader2 size={13} className="spin" /> : item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                            disabled={atStockLimit || isUpdating}
+                            style={{
+                              border: 'none',
+                              background: 'none',
+                              padding: '4px 10px',
+                              cursor: atStockLimit || isUpdating ? 'not-allowed' : 'pointer',
+                              opacity: atStockLimit ? 0.4 : 1
+                            }}
+                            aria-label="Increase quantity"
+                          >
+                            <Plus size={13} />
+                          </button>
+                        </div>
+                        <strong style={{ fontSize: 14 }}>
+                          ₹{(Number(item.price) * item.quantity).toFixed(2)}
+                        </strong>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -170,7 +212,12 @@ export default function CartDrawer() {
               </div>
             </div>
 
-            <button className="btn btn-primary" style={{ width: '100%' }} onClick={goToCheckout}>
+            <button
+              className="btn btn-primary"
+              style={{ width: '100%' }}
+              onClick={goToCheckout}
+              disabled={updatingIds.length > 0}
+            >
               Checkout &amp; Pay Online <ArrowRight size={16} />
             </button>
           </div>

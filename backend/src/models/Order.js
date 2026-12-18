@@ -12,10 +12,12 @@ function serializeOrder(order) {
 
 function serializeOrderItem(item) {
   const { product, ...rest } = item;
+  const resolvedVariant = rest.variant_label || product?.size_label || null;
   return {
     ...rest,
-    sku: product?.sku || null,
-    size_label: product?.size_label || null,
+    sku: rest.product_sku || product?.sku || null,
+    size_label: resolvedVariant,
+    variant_label: resolvedVariant,
     unit_price: Number(rest.unit_price),
     line_total: Number(rest.line_total)
   };
@@ -42,6 +44,7 @@ const OrderModel = {
     const order = await tx.order.create({
       data: {
         order_number: data.order_number,
+        customer_id: data.customer_id ?? null,
         customer_name: data.customer_name,
         customer_email: data.customer_email,
         customer_phone: data.customer_phone,
@@ -68,6 +71,8 @@ const OrderModel = {
         order_id: orderId,
         product_id: line.product_id,
         product_name: line.product_name,
+        product_sku: line.product_sku || null,
+        variant_label: line.variant_label || null,
         product_image: line.product_image,
         unit_price: line.unit_price,
         quantity: line.quantity,
@@ -107,9 +112,15 @@ const OrderModel = {
     return items.map(serializeOrderItem);
   },
 
-  async findByCustomerEmail(email, limit = 20) {
+  async findByCustomer(user, limit = 20) {
+    const cleanEmail = String(user?.email || '').trim().toLowerCase();
+    const numericId = Number(user?.id);
+    const where = Number.isInteger(numericId)
+      ? { OR: [{ customer_id: numericId }, { customer_email: cleanEmail }] }
+      : { customer_email: cleanEmail };
+
     const orders = await prisma.order.findMany({
-      where: { customer_email: String(email).trim().toLowerCase() },
+      where,
       orderBy: { created_at: 'desc' },
       take: limit,
       include: {
@@ -133,6 +144,42 @@ const OrderModel = {
       }
     });
     return orders.map(formatAdminOrder);
+  },
+
+  async findByIdForCustomer(orderId, user) {
+    const numericOrderId = Number(orderId);
+    if (!Number.isInteger(numericOrderId)) return null;
+    const order = await prisma.order.findUnique({
+      where: { id: numericOrderId },
+      include: {
+        items: {
+          include: {
+            product: { select: { sku: true, size_label: true } }
+          }
+        },
+        payments: {
+          take: 1,
+          select: {
+            transaction_id: true,
+            payment_method: true,
+            card_brand: true,
+            card_last4: true,
+            upi_id: true,
+            status: true,
+            paid_at: true
+          }
+        }
+      }
+    });
+    if (!order) return null;
+
+    const cleanEmail = String(user?.email || '').trim().toLowerCase();
+    const matchesOwner =
+      (order.customer_id && Number(order.customer_id) === Number(user?.id)) ||
+      String(order.customer_email || '').trim().toLowerCase() === cleanEmail;
+    if (!matchesOwner) return null;
+
+    return formatAdminOrder(order);
   },
 
   async getAdminStats() {

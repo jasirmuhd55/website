@@ -1,6 +1,7 @@
 const express = require('express');
 const { requireAdminAuth } = require('../middleware/auth');
 const { createRateLimiter } = require('../middleware/rateLimit');
+const { validateBody, schemas } = require('../middleware/validate');
 const adminController = require('../controllers/adminController');
 
 const router = express.Router();
@@ -18,13 +19,19 @@ const accountUpdateLimiter = createRateLimiter({
 });
 
 // POST /api/admin/login
-router.post('/login', loginLimiter, adminController.login);
+router.post('/login', loginLimiter, validateBody(schemas.login), adminController.login);
 
 // GET /api/admin/me
 router.get('/me', requireAdminAuth, adminController.getMe);
 
 // PATCH /api/admin/account — update admin email and/or password (invalidates older tokens)
-router.patch('/account', requireAdminAuth, accountUpdateLimiter, adminController.updateAccount);
+router.patch(
+  '/account',
+  requireAdminAuth,
+  accountUpdateLimiter,
+  validateBody(schemas.adminAccountUpdate),
+  adminController.updateAccount
+);
 
 // GET /api/admin/dashboard — summary KPIs for admin panel
 router.get('/dashboard', requireAdminAuth, adminController.getDashboard);
@@ -39,7 +46,12 @@ router.get('/orders/:id', requireAdminAuth, adminController.getOrderById);
 router.post('/orders/:id/whatsapp', requireAdminAuth, adminController.sendOrderWhatsApp);
 
 // PATCH /api/admin/orders/:id/status — update order status (restores stock on cancel)
-router.patch('/orders/:id/status', requireAdminAuth, adminController.updateOrderStatus);
+router.patch(
+  '/orders/:id/status',
+  requireAdminAuth,
+  validateBody(schemas.orderStatus),
+  adminController.updateOrderStatus
+);
 
 // GET /api/admin/customers — customer directory (registered + guest checkout buyers)
 router.get('/customers', requireAdminAuth, adminController.getCustomers);
@@ -51,13 +63,23 @@ router.get('/customers/:email/orders', requireAdminAuth, adminController.getCust
 router.get('/customer-care', requireAdminAuth, adminController.getCustomerCare);
 
 // PATCH /api/admin/customer-care — update customer care email & phone
-router.patch('/customer-care', requireAdminAuth, adminController.updateCustomerCare);
+router.patch(
+  '/customer-care',
+  requireAdminAuth,
+  validateBody(schemas.customerCare),
+  adminController.updateCustomerCare
+);
 
 // GET /api/admin/whatsapp-settings — get WhatsApp auto-alert config (masked secrets)
 router.get('/whatsapp-settings', requireAdminAuth, adminController.getWhatsAppSettings);
 
 // PATCH /api/admin/whatsapp-settings — save WhatsApp auto-alert config
-router.patch('/whatsapp-settings', requireAdminAuth, adminController.updateWhatsAppSettings);
+router.patch(
+  '/whatsapp-settings',
+  requireAdminAuth,
+  validateBody(schemas.whatsappSettings),
+  adminController.updateWhatsAppSettings
+);
 
 // POST /api/admin/whatsapp-settings/test — send a test WhatsApp alert
 router.post('/whatsapp-settings/test', requireAdminAuth, adminController.testWhatsAppAlert);

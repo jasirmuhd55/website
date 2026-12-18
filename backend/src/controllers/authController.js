@@ -4,26 +4,20 @@ const AdminModel = require('../models/Admin');
 const CustomerModel = require('../models/Customer');
 const OrderModel = require('../models/Order');
 const {
-  EMAIL_RE,
   JWT_SECRET,
+  REFRESH_COOKIE_NAME,
   normalizeEmail,
-  buildAdminUser,
-  signAdminToken
+  issueAdminSession,
+  issueCustomerSession,
+  clearAuthCookies
 } = require('../utils/authHelpers');
-
-function signAccountToken(payload, expiresIn = '7d') {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn });
-}
+const { logServerError } = require('../utils/safeLogger');
 
 const authController = {
   async login(req, res) {
     try {
-      const { email, password } = req.body || {};
+      const { email, password } = req.body;
       const cleanEmail = normalizeEmail(email);
-
-      if (!cleanEmail || !EMAIL_RE.test(cleanEmail) || !password) {
-        return res.status(400).json({ error: 'Please enter a valid email address and password.' });
-      }
 
       // 1. Check admins table first; if email matches an admin, verify password against admin record
       const admin = await AdminModel.findByEmail(cleanEmail);
@@ -33,9 +27,8 @@ const authController = {
           return res.status(401).json({ error: 'Invalid email or password.' });
         }
 
-        const user = buildAdminUser(admin);
-        const token = signAdminToken(admin);
-        return res.json({ token, accountType: 'admin', user });
+        const user = issueAdminSession(res, req, admin);
+        return res.json({ accountType: 'admin', user });
       }
 
       // 2. Otherwise check existing customer account
@@ -49,39 +42,21 @@ const authController = {
         return res.status(401).json({ error: 'Invalid email or password.' });
       }
 
-      const user = {
-        id: customer.id,
-        name: customer.name,
-        email: customer.email,
-        phone: customer.phone || '',
-        role: 'customer',
-        accountType: 'customer'
-      };
-      const token = signAccountToken(user, '7d');
-      return res.json({ token, accountType: 'customer', user });
+      const user = issueCustomerSession(res, req, customer);
+      return res.json({ accountType: 'customer', user });
     } catch (err) {
-      console.error('Unified login error:', err);
+      logServerError('Unified login error:', err);
       return res.status(500).json({ error: 'Failed to sign in.' });
     }
   },
 
   async register(req, res) {
     try {
-      const { name, email, phone, password } = req.body || {};
-      const cleanName = String(name || '').trim();
-      const cleanEmail = String(email || '').trim().toLowerCase();
+      const { name, email, phone, password } = req.body;
+      const cleanName = String(name).trim();
+      const cleanEmail = normalizeEmail(email);
       const cleanPhone = phone ? String(phone).trim() : null;
-      const rawPassword = String(password || '');
-
-      if (cleanName.length < 2) {
-        return res.status(400).json({ error: 'Please enter your full name.' });
-      }
-      if (!cleanEmail || !EMAIL_RE.test(cleanEmail)) {
-        return res.status(400).json({ error: 'Please enter a valid email address.' });
-      }
-      if (rawPassword.length < 6) {
-        return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
-      }
+      const rawPassword = String(password);
 
       // Prevent collisions with either existing customers or admin accounts
       const [adminExists, customerExists] = await Promise.all([
@@ -91,7 +66,7 @@ const authController = {
 
       if (adminExists || customerExists) {
         return res.status(409).json({
-          error: 'An account with this email already exists. Please sign in instead.'
+          error: 'Unable to create account with the provided details. Please sign in or try another email.'
         });
       }
 
@@ -103,92 +78,117 @@ const authController = {
         passwordHash
       });
 
-      const user = {
-        id: insertId,
-        name: cleanName,
-        email: cleanEmail,
-        phone: cleanPhone || '',
-        role: 'customer',
-        accountType: 'customer'
-      };
-      const token = signAccountToken(user, '7d');
+      const createdCustomer = await CustomerModel.findById(insertId);
+      const user = issueCustomerSession(res, req, createdCustomer);
 
       return res.status(201).json({
         message: 'Customer account created successfully.',
-        token,
         accountType: 'customer',
         user
       });
     } catch (err) {
       if (err.code === 'P2002') {
         return res.status(409).json({
-          error: 'An account with this email already exists. Please sign in instead.'
+          error: 'Unable to create account with the provided details. Please sign in or try another email.'
         });
       }
-      console.error('Customer registration error:', err);
+      logServerError('Customer registration error:', err);
       return res.status(500).json({ error: 'Failed to create account.' });
     }
   },
 
-  async checkEmail(req, res) {
+  async refresh(req, res) {
+    const refreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
+    if (!refreshToken) {
+      return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+    }
+
     try {
-      const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
-      if (!cleanEmail || !EMAIL_RE.test(cleanEmail)) {
-        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      const decoded = jwt.verify(refreshToken, JWT_SECRET);
+      if (decoded.tokenType !== 'refresh') {
+        clearAuthCookies(res, req);
+        return res.status(401).json({ error: 'Invalid session token.' });
       }
 
-      const exists = await CustomerModel.existsByEmail(cleanEmail);
-      return res.json({ exists });
-    } catch (err) {
-      console.error('Check email error:', err);
-      return res.status(500).json({ error: 'Failed to verify email.' });
+      if (decoded.accountType === 'admin') {
+        const admin = await AdminModel.findById(decoded.id);
+        if (!admin || (decoded.tokenVersion ?? 0) !== admin.token_version) {
+          clearAuthCookies(res, req);
+          return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+        }
+        const user = issueAdminSession(res, req, admin);
+        return res.json({ accountType: 'admin', user });
+      }
+
+      if (decoded.accountType === 'customer') {
+        const customer = await CustomerModel.findById(decoded.id);
+        if (!customer || (decoded.tokenVersion ?? 0) !== customer.token_version) {
+          clearAuthCookies(res, req);
+          return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+        }
+        const user = issueCustomerSession(res, req, customer);
+        return res.json({ accountType: 'customer', user });
+      }
+
+      clearAuthCookies(res, req);
+      return res.status(401).json({ error: 'Invalid session.' });
+    } catch {
+      clearAuthCookies(res, req);
+      return res.status(401).json({ error: 'Session expired. Please sign in again.' });
     }
+  },
+
+  async logout(req, res) {
+    try {
+      const refreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
+      if (refreshToken) {
+        const decoded = jwt.verify(refreshToken, JWT_SECRET);
+        if (decoded?.tokenType === 'refresh' && decoded.accountType === 'customer' && decoded.id) {
+          await CustomerModel.incrementTokenVersion(decoded.id).catch(() => {});
+        } else if (decoded?.tokenType === 'refresh' && decoded.accountType === 'admin' && decoded.id) {
+          await AdminModel.updateCredentials(decoded.id, {}).catch(() => {});
+        }
+      }
+    } catch {
+      // Ignore expired/invalid token on logout
+    } finally {
+      clearAuthCookies(res, req);
+    }
+    return res.json({ message: 'Signed out successfully.' });
   },
 
   async getMe(req, res) {
     try {
-      const accountType =
-        req.user.accountType || (req.user.role === 'customer' ? 'customer' : 'admin');
-
-      if (accountType === 'admin') {
-        const admin = await AdminModel.findById(req.user.id);
-        if (!admin || (req.user.tokenVersion ?? 0) !== admin.token_version) {
-          return res.status(401).json({ error: 'Session is no longer valid.' });
-        }
-        return res.json({
-          accountType: 'admin',
-          user: buildAdminUser(admin)
-        });
-      }
-
-      const customer = await CustomerModel.findById(req.user.id);
-      if (!customer) {
-        return res.status(401).json({ error: 'Session is no longer valid.' });
-      }
       return res.json({
-        accountType: 'customer',
-        user: {
-          id: customer.id,
-          name: customer.name,
-          email: customer.email,
-          phone: customer.phone || '',
-          role: 'customer',
-          accountType: 'customer'
-        }
+        accountType: req.user.accountType,
+        user: req.user
       });
     } catch (err) {
-      console.error('Auth me error:', err);
+      logServerError('Auth me error:', err);
       return res.status(500).json({ error: 'Failed to verify session.' });
     }
   },
 
   async getMyOrders(req, res) {
     try {
-      const orders = await OrderModel.findByCustomerEmail(req.user.email, 20);
+      const orders = await OrderModel.findByCustomer(req.user, 20);
       return res.json({ orders });
     } catch (err) {
-      console.error('Customer orders error:', err);
+      logServerError('Customer orders error:', err);
       return res.status(500).json({ error: 'Failed to load order history.' });
+    }
+  },
+
+  async getMyOrderById(req, res) {
+    try {
+      const order = await OrderModel.findByIdForCustomer(req.params.id, req.user);
+      if (!order) {
+        return res.status(404).json({ error: 'Order not found.' });
+      }
+      return res.json({ order });
+    } catch (err) {
+      logServerError('Customer order detail error:', err);
+      return res.status(500).json({ error: 'Failed to load order details.' });
     }
   }
 };

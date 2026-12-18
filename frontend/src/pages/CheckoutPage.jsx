@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
   CreditCard,
   KeyRound,
+  Loader2,
   Lock,
   Mail,
   MapPin,
@@ -71,8 +72,10 @@ function createShippingForm(customer) {
 }
 
 export default function CheckoutPage() {
-  const { items, subtotal, shipping, total, clearCart } = useCart();
+  const { items, subtotal, shipping, total, clearCart, syncCartWithServer } = useCart();
   const { customer } = useAuth();
+  const navigate = useNavigate();
+  const submittingRef = useRef(false);
 
   const [shippingForm, setShippingForm] = useState(() => createShippingForm(customer));
   const prevCustomerEmailRef = useRef(
@@ -88,6 +91,7 @@ export default function CheckoutPage() {
   const [paymentForm, setPaymentForm] = useState(EMPTY_PAYMENT_FORM);
 
   useEffect(() => {
+    syncCartWithServer();
     api
       .getPaymentConfig()
       .then((cfg) => {
@@ -103,11 +107,10 @@ export default function CheckoutPage() {
       .catch(() => {
         setPaymentConfig({ loading: false, provider: 'sandbox', razorpayConfigured: false });
       });
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [receipt, setReceipt] = useState(null);
 
   const [verificationId, setVerificationId] = useState(null);
   const [verificationCode, setVerificationCode] = useState('');
@@ -148,7 +151,6 @@ export default function CheckoutPage() {
       setShippingForm(createShippingForm(customer));
       setPaymentForm(EMPTY_PAYMENT_FORM);
       setError('');
-      setReceipt(null);
       resetEmailVerification();
     }
   }, [customer]);
@@ -220,6 +222,7 @@ export default function CheckoutPage() {
 
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError('');
 
     if (!isEmailVerified) {
@@ -227,7 +230,20 @@ export default function CheckoutPage() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
+
+    const completeOrderRedirect = (confirmedOrder) => {
+      resetEmailVerification();
+      clearCart();
+      submittingRef.current = false;
+      setSubmitting(false);
+      if (customer) {
+        navigate('/orders', { replace: true, state: { recentOrder: confirmedOrder } });
+      } else {
+        navigate('/order-confirmation', { replace: true, state: { order: confirmedOrder } });
+      }
+    };
 
     try {
       const basePayload = {
@@ -255,6 +271,7 @@ export default function CheckoutPage() {
           theme: { color: '#4B5B40' },
           modal: {
             ondismiss: () => {
+              submittingRef.current = false;
               setSubmitting(false);
               setError('Razorpay payment was cancelled before completion.');
             }
@@ -270,19 +287,18 @@ export default function CheckoutPage() {
                   razorpay_signature: response.razorpay_signature
                 }
               });
-              setReceipt(res.order);
-              resetEmailVerification();
-              clearCart();
+              completeOrderRedirect(res.order);
             } catch (verifyErr) {
-              setError(verifyErr.message);
-            } finally {
+              submittingRef.current = false;
               setSubmitting(false);
+              setError(verifyErr.message);
             }
           }
         };
 
         const rzp = new window.Razorpay(options);
         rzp.on('payment.failed', (failureRes) => {
+          submittingRef.current = false;
           setSubmitting(false);
           setError(
             failureRes?.error?.description ||
@@ -307,124 +323,13 @@ export default function CheckoutPage() {
       };
 
       const res = await api.checkout(payload);
-      setReceipt(res.order);
-      resetEmailVerification();
-      clearCart();
+      completeOrderRedirect(res.order);
     } catch (err) {
+      submittingRef.current = false;
+      setSubmitting(false);
       setError(err.message);
-    } finally {
-      if (!paymentConfig.razorpayConfigured) {
-        setSubmitting(false);
-      }
     }
   };
-
-  if (receipt) {
-    return (
-      <main className="section-block">
-        <div className="container" style={{ maxWidth: 760 }}>
-          <div className="panel-card" style={{ textAlign: 'center', padding: 36 }}>
-            <CheckCircle2 size={54} color="#2f6d43" style={{ margin: '0 auto 14px' }} />
-            <p className="script-accent" style={{ fontSize: 26, margin: 0 }}>
-              Thank You for Your Order
-            </p>
-            <h1 className="font-serif" style={{ fontSize: 38, margin: '4px 0 8px' }}>
-              Payment Confirmed &amp; Order Placed
-            </h1>
-            <p style={{ color: 'var(--pg-muted)', margin: '0 0 24px' }}>
-              Order <strong>{receipt.order_number}</strong> has been saved to our system and will ship to your delivery address shortly.
-            </p>
-
-            <div
-              style={{
-                textAlign: 'left',
-                background: 'var(--pg-cream)',
-                borderRadius: 14,
-                padding: 20,
-                marginBottom: 24,
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                gap: 16
-              }}
-            >
-              <div>
-                <div style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--pg-sage)', fontWeight: 700 }}>
-                  Shipping Address
-                </div>
-                <div style={{ fontSize: 14, marginTop: 4 }}>
-                  <strong>{receipt.customer_name}</strong>
-                  <br />
-                  {receipt.address_line1}
-                  {receipt.address_line2 ? `, ${receipt.address_line2}` : ''}
-                  <br />
-                  {receipt.city}, {receipt.state} {receipt.postal_code}
-                  <br />
-                  {receipt.country} · {receipt.customer_phone}
-                </div>
-              </div>
-
-              <div>
-                <div style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--pg-sage)', fontWeight: 700 }}>
-                  Online Payment Receipt
-                </div>
-                <div style={{ fontSize: 14, marginTop: 4 }}>
-                  <div>
-                    Status: <strong style={{ color: 'var(--pg-success)' }}>PAID</strong>
-                  </div>
-                  <div>Txn ID: {receipt.payment?.transaction_id}</div>
-                  <div>
-                    Method: {receipt.payment?.payment_method?.toUpperCase()}
-                    {receipt.payment?.card_last4
-                      ? ` (${receipt.payment.card_brand} •••• ${receipt.payment.card_last4})`
-                      : receipt.payment?.upi_id
-                      ? ` (${receipt.payment.upi_id})`
-                      : ''}
-                  </div>
-                  <div>
-                    Total Paid: <strong>₹{Number(receipt.total_amount).toFixed(2)}</strong>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div style={{ textAlign: 'left', marginBottom: 24 }}>
-              <h3 className="font-serif" style={{ fontSize: 22, margin: '0 0 10px' }}>
-                Ordered Products
-              </h3>
-              {receipt.items?.map((it) => (
-                <div
-                  key={it.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    padding: '8px 0',
-                    borderBottom: '1px solid var(--pg-border)',
-                    fontSize: 14
-                  }}
-                >
-                  <span>
-                    {it.product_name} × {it.quantity}
-                  </span>
-                  <strong>₹{Number(it.line_total).toFixed(2)}</strong>
-                </div>
-              ))}
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <Link to="/" className="btn btn-primary">
-                Continue Shopping
-              </Link>
-              {customer && (
-                <Link to="/orders" className="btn btn-outline">
-                  View My Orders
-                </Link>
-              )}
-            </div>
-          </div>
-        </div>
-      </main>
-    );
-  }
 
   if (items.length === 0) {
     return (
@@ -933,7 +838,7 @@ export default function CheckoutPage() {
               style={{ width: '100%' }}
               disabled={submitting || !isEmailVerified}
             >
-              <Lock size={16} />
+              {submitting ? <Loader2 size={16} className="spin" /> : <Lock size={16} />}
               {submitting
                 ? 'Processing Payment...'
                 : !isEmailVerified

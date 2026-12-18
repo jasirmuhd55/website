@@ -1,7 +1,9 @@
 const path = require('path');
 const ProductModel = require('../models/Product');
 const { isCloudinaryConfigured, uploadBufferToCloudinary } = require('../config/cloudinary');
+const { hasValidImageMagicBytes } = require('../middleware/upload');
 const { slugify } = require('../utils/helpers');
+const { logServerError } = require('../utils/safeLogger');
 
 const productController = {
   async uploadImage(req, res) {
@@ -10,10 +12,13 @@ const productController = {
         return res.status(400).json({ error: 'No image file provided.' });
       }
 
+      if (!hasValidImageMagicBytes(req.file.buffer)) {
+        return res.status(400).json({ error: 'Invalid or corrupted image file.' });
+      }
+
       if (!isCloudinaryConfigured()) {
         return res.status(503).json({
-          error:
-            'Cloud storage is not configured. Please set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in backend/.env.'
+          error: 'Cloud storage is not configured.'
         });
       }
 
@@ -28,17 +33,21 @@ const productController = {
         public_id: result.public_id
       });
     } catch (err) {
-      console.error('Cloud image upload error:', err);
+      logServerError('Cloud image upload error:', err);
       return res.status(500).json({ error: 'Failed to upload image to cloud storage.' });
     }
   },
 
   async list(req, res) {
     try {
-      const products = await ProductModel.findAll(req.query);
+      const query = { ...req.query };
+      if (!req.admin) {
+        delete query.includeInactive;
+      }
+      const products = await ProductModel.findAll(query);
       res.json({ products });
     } catch (err) {
-      console.error('Error fetching products:', err);
+      logServerError('Error fetching products:', err);
       res.status(500).json({ error: 'Failed to load products.' });
     }
   },
@@ -47,12 +56,12 @@ const productController = {
     try {
       const { idOrSlug } = req.params;
       const product = await ProductModel.findByIdOrSlug(idOrSlug);
-      if (!product) {
+      if (!product || (!product.is_active && !req.admin)) {
         return res.status(404).json({ error: 'Product not found.' });
       }
       res.json({ product });
     } catch (err) {
-      console.error('Error fetching product:', err);
+      logServerError('Error fetching product:', err);
       res.status(500).json({ error: 'Failed to fetch product.' });
     }
   },

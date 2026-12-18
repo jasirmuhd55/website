@@ -9,20 +9,33 @@ const CustomerModel = {
         name: true,
         email: true,
         phone: true,
-        password_hash: true
+        password_hash: true,
+        token_version: true
       }
     });
   },
 
   async findById(id) {
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId)) return null;
     return prisma.customer.findUnique({
-      where: { id: Number(id) },
+      where: { id: numericId },
       select: {
         id: true,
         name: true,
         email: true,
-        phone: true
+        phone: true,
+        token_version: true
       }
+    });
+  },
+
+  async incrementTokenVersion(id) {
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId)) return;
+    await prisma.customer.update({
+      where: { id: numericId },
+      data: { token_version: { increment: 1 } }
     });
   },
 

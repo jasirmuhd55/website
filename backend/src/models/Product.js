@@ -120,12 +120,33 @@ const ProductModel = {
       select: {
         id: true,
         name: true,
+        sku: true,
+        size_label: true,
         price: true,
         stock_quantity: true,
         image_url: true,
         is_active: true
       }
     });
+  },
+
+  async findManyActiveByIds(ids) {
+    const numericIds = [...new Set((ids || []).map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0))];
+    if (!numericIds.length) return [];
+    const rows = await prisma.product.findMany({
+      where: { id: { in: numericIds } },
+      select: {
+        id: true,
+        name: true,
+        sku: true,
+        size_label: true,
+        price: true,
+        stock_quantity: true,
+        image_url: true,
+        is_active: true
+      }
+    });
+    return rows.map((r) => ({ ...r, price: Number(r.price) }));
   },
 
   async create(data) {
@@ -220,8 +241,10 @@ const ProductModel = {
   },
 
   async restoreStock(tx, id, quantity) {
-    await tx.product.update({
-      where: { id: Number(id) },
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId) || numericId <= 0) return;
+    await tx.product.updateMany({
+      where: { id: numericId },
       data: {
         stock_quantity: { increment: quantity }
       }

@@ -6,9 +6,10 @@ const OrderModel = require('../models/Order');
 const PaymentModel = require('../models/Payment');
 const ProductModel = require('../models/Product');
 const EmailVerificationModel = require('../models/EmailVerification');
-const { EMAIL_RE, JWT_SECRET, normalizeEmail } = require('../utils/authHelpers');
+const { JWT_SECRET, normalizeEmail } = require('../utils/authHelpers');
 const { maskEmail, sendCheckoutOtp } = require('../utils/emailService');
 const { sendAdminOrderWhatsApp } = require('../utils/whatsappService');
+const { logServerError } = require('../utils/safeLogger');
 const {
   getRazorpayCredentials,
   isRazorpayConfigured,
@@ -36,58 +37,10 @@ function createHttpError(statusCode, message) {
 }
 
 /**
- * Validate customer items & shipping address before payment or transaction.
+ * Validate online payment details beyond basic schema shape (Razorpay or sandbox fallback).
  */
-function validateItemsAndShipping(body) {
-  const { items, shipping } = body || {};
-
-  if (!Array.isArray(items) || items.length === 0) {
-    return 'Your shopping bag is empty.';
-  }
-
-  for (const item of items) {
-    if (!item.productId || !Number.isInteger(Number(item.quantity)) || Number(item.quantity) <= 0) {
-      return 'Invalid item quantity in cart.';
-    }
-  }
-
-  const requiredShipping = [
-    ['customer_name', 'Full name'],
-    ['customer_email', 'Email address'],
-    ['customer_phone', 'Phone number'],
-    ['address_line1', 'Street address'],
-    ['city', 'City'],
-    ['state', 'State / Province'],
-    ['postal_code', 'Postal / ZIP code']
-  ];
-
-  if (!shipping) return 'Shipping address details are required.';
-  for (const [key, label] of requiredShipping) {
-    if (!shipping[key] || !String(shipping[key]).trim()) {
-      return `${label} is required.`;
-    }
-  }
-
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(shipping.customer_email).trim())) {
-    return 'Please enter a valid email address.';
-  }
-
-  return null;
-}
-
-/**
- * Validate online payment payload (Razorpay or sandbox fallback).
- */
-function validateCheckoutPayload(body) {
-  const baseError = validateItemsAndShipping(body);
-  if (baseError) return baseError;
-
-  const { payment } = body || {};
+function validatePaymentDetails(payment) {
   const razorpayReady = isRazorpayConfigured();
-
-  if (!payment || !['razorpay', 'card', 'upi', 'wallet'].includes(payment.method)) {
-    return 'Please choose a valid online payment method.';
-  }
 
   if (payment.method === 'razorpay') {
     if (
@@ -142,7 +95,7 @@ function verifyCheckoutEmailJwt(verificationToken, cleanEmail) {
   let decodedVerification;
   try {
     decodedVerification = jwt.verify(String(verificationToken), JWT_SECRET);
-  } catch (_err) {
+  } catch {
     throw createHttpError(
       403,
       'Email verification expired or invalid. Please request a new verification code.'
@@ -205,6 +158,8 @@ async function computeOrderPricing(dbClient, items, { deductStock = false } = {}
     orderLines.push({
       product_id: product.id,
       product_name: product.name,
+      product_sku: product.sku || null,
+      variant_label: product.size_label || null,
       product_image: product.image_url,
       unit_price: unitPrice,
       quantity,
@@ -224,12 +179,71 @@ async function computeOrderPricing(dbClient, items, { deductStock = false } = {}
 }
 
 const orderController = {
+  async validateCart(req, res) {
+    try {
+      const { items } = req.body;
+      const mergedMap = mergeCartItems(items);
+      const ids = Array.from(mergedMap.keys());
+      const dbProducts = await ProductModel.findManyActiveByIds(ids);
+      const byId = new Map(dbProducts.map((p) => [p.id, p]));
+
+      const validatedItems = [];
+      const adjustments = [];
+      let subtotal = 0;
+
+      for (const [productId, requestedQty] of mergedMap.entries()) {
+        const product = byId.get(productId);
+        if (!product || !product.is_active || product.stock_quantity <= 0) {
+          adjustments.push({
+            productId,
+            reason: 'out_of_stock',
+            message: `${product?.name || 'An item'} is currently out of stock and was removed.`
+          });
+          continue;
+        }
+
+        const clampedQty = Math.min(requestedQty, product.stock_quantity);
+        if (clampedQty < requestedQty) {
+          adjustments.push({
+            productId,
+            reason: 'stock_capped',
+            message: `Only ${product.stock_quantity} unit(s) available for "${product.name}".`
+          });
+        }
+
+        const unitPrice = roundMoney(product.price);
+        subtotal = roundMoney(subtotal + unitPrice * clampedQty);
+
+        validatedItems.push({
+          id: product.id,
+          name: product.name,
+          price: unitPrice,
+          image_url: product.image_url,
+          size_label: product.size_label,
+          stock_quantity: product.stock_quantity,
+          quantity: clampedQty
+        });
+      }
+
+      const shipping = roundMoney(computeShipping(subtotal));
+      const total = roundMoney(subtotal + shipping);
+
+      return res.json({
+        items: validatedItems,
+        adjustments,
+        subtotal,
+        shipping,
+        total
+      });
+    } catch (err) {
+      logServerError('Cart validate error:', err);
+      return res.status(500).json({ error: 'Unable to validate cart items.' });
+    }
+  },
+
   async sendEmailVerification(req, res) {
     try {
-      const cleanEmail = normalizeEmail(req.body?.email);
-      if (!cleanEmail || !EMAIL_RE.test(cleanEmail)) {
-        return res.status(400).json({ error: 'Please enter a valid email address.' });
-      }
+      const cleanEmail = normalizeEmail(req.body.email);
 
       const code = String(crypto.randomInt(100000, 1000000));
       const otpHash = await bcrypt.hash(code, 10);
@@ -249,26 +263,21 @@ const orderController = {
         maskedEmail: maskEmail(cleanEmail),
         expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
         deliveryMode: delivery.deliveryMode,
-        ...(delivery.sandboxCode ? { sandboxCode: delivery.sandboxCode } : {})
+        ...(process.env.NODE_ENV !== 'production' && delivery.sandboxCode
+          ? { sandboxCode: delivery.sandboxCode }
+          : {})
       });
     } catch (err) {
-      console.error('Send checkout verification error:', err);
-      return res.status(500).json({ error: err.message || 'Failed to send verification code.' });
+      logServerError('Send checkout verification error:', err);
+      return res.status(500).json({ error: 'Failed to send verification code.' });
     }
   },
 
   async verifyEmailCode(req, res) {
     try {
-      const { verificationId, email, code } = req.body || {};
+      const { verificationId, email, code } = req.body;
       const cleanEmail = normalizeEmail(email);
-      const cleanCode = String(code || '').trim();
-
-      if (!verificationId || !cleanEmail || !EMAIL_RE.test(cleanEmail)) {
-        return res.status(400).json({ error: 'Verification ID and valid email are required.' });
-      }
-      if (!/^\d{6}$/.test(cleanCode)) {
-        return res.status(400).json({ error: 'Please enter the 6-digit verification code.' });
-      }
+      const cleanCode = String(code).trim();
 
       const record = await EmailVerificationModel.findLatestByIdAndEmail(verificationId, cleanEmail);
       if (!record || record.consumed_at) {
@@ -312,7 +321,7 @@ const orderController = {
         verificationToken
       });
     } catch (err) {
-      console.error('Verify checkout email error:', err);
+      logServerError('Verify checkout email error:', err);
       return res.status(500).json({ error: 'Failed to verify email code.' });
     }
   },
@@ -331,13 +340,8 @@ const orderController = {
   async createRazorpayOrder(req, res) {
     if (!isRazorpayConfigured()) {
       return res.status(503).json({
-        error: 'Razorpay is not configured yet. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in backend/.env.'
+        error: 'Razorpay is not configured yet.'
       });
-    }
-
-    const validationError = validateItemsAndShipping(req.body);
-    if (validationError) {
-      return res.status(400).json({ error: validationError });
     }
 
     const { items, shipping, verificationToken } = req.body;
@@ -386,18 +390,18 @@ const orderController = {
       if (err.statusCode) {
         return res.status(err.statusCode).json({ error: err.message });
       }
-      console.error('Create Razorpay order error:', err);
+      logServerError('Create Razorpay order error:', err);
       return res.status(500).json({ error: 'Unable to initialize Razorpay payment.' });
     }
   },
 
   async checkout(req, res) {
-    const validationError = validateCheckoutPayload(req.body);
-    if (validationError) {
-      return res.status(400).json({ error: validationError });
+    const { items, shipping, payment, verificationToken } = req.body;
+    const paymentError = validatePaymentDetails(payment);
+    if (paymentError) {
+      return res.status(400).json({ error: paymentError });
     }
 
-    const { items, shipping, payment, verificationToken } = req.body;
     const cleanEmail = normalizeEmail(shipping.customer_email);
 
     let decodedVerification;
@@ -435,10 +439,15 @@ const orderController = {
         }
       } catch (err) {
         return res.status(err.statusCode || 402).json({
-          error: err.message || 'Unable to verify Razorpay payment status.'
+          error: err.statusCode && err.statusCode < 500 ? err.message : 'Unable to verify Razorpay payment status.'
         });
       }
     }
+
+    const authenticatedCustomerId =
+      req.user?.accountType === 'customer' && Number.isInteger(Number(req.user.id))
+        ? Number(req.user.id)
+        : null;
 
     try {
       const orderId = await prisma.$transaction(async (tx) => {
@@ -478,8 +487,9 @@ const orderController = {
 
         const createdOrderId = await OrderModel.create(tx, {
           order_number: orderNumber,
+          customer_id: authenticatedCustomerId,
           customer_name: String(shipping.customer_name).trim(),
-          customer_email: String(shipping.customer_email).trim().toLowerCase(),
+          customer_email: cleanEmail,
           customer_phone: String(shipping.customer_phone).trim(),
           address_line1: String(shipping.address_line1).trim(),
           address_line2: shipping.address_line2 ? String(shipping.address_line2).trim() : null,
@@ -546,7 +556,7 @@ const orderController = {
       const [createdOrder, createdItems, createdPayment] = await Promise.all([
         OrderModel.findById(orderId),
         OrderModel.findItemsByOrderId(orderId),
-        PaymentModel.findByOrderId(orderId)
+        PaymentModel.findPublicByOrderId(orderId)
       ]);
 
       const fullOrder = {
@@ -557,7 +567,7 @@ const orderController = {
 
       // Notify admin on WhatsApp automatically (non-blocking — never fails the customer's checkout)
       sendAdminOrderWhatsApp(fullOrder, null, { onlyIfAutoEnabled: true }).catch((err) => {
-        console.warn('[WHATSAPP] Admin order notification failed:', err.message);
+        logServerError('[WHATSAPP] Admin order notification failed:', err);
       });
 
       res.status(201).json({
@@ -568,7 +578,7 @@ const orderController = {
       if (err.statusCode) {
         return res.status(err.statusCode).json({ error: err.message });
       }
-      console.error('Checkout error:', err);
+      logServerError('Checkout error:', err);
       res.status(500).json({ error: 'Unable to complete checkout. No charge was recorded.' });
     }
   }

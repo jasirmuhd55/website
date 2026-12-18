@@ -1,19 +1,18 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { api, getStoredToken } from '../api/client';
+import { api } from '../api/client';
 
 const AuthContext = createContext(null);
 
-const AUTH_TOKEN_KEY = 'pureglow_auth_token';
+const LEGACY_AUTH_TOKEN_KEY = 'pureglow_auth_token';
 const LEGACY_ADMIN_TOKEN_KEY = 'pureglow_admin_token';
 
-function persistToken(token) {
-  localStorage.setItem(AUTH_TOKEN_KEY, token);
-  localStorage.removeItem(LEGACY_ADMIN_TOKEN_KEY);
-}
-
-function clearToken() {
-  localStorage.removeItem(AUTH_TOKEN_KEY);
-  localStorage.removeItem(LEGACY_ADMIN_TOKEN_KEY);
+function cleanupLegacyTokenStorage() {
+  try {
+    localStorage.removeItem(LEGACY_AUTH_TOKEN_KEY);
+    localStorage.removeItem(LEGACY_ADMIN_TOKEN_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
 }
 
 export function AuthProvider({ children }) {
@@ -21,47 +20,50 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = getStoredToken();
-    if (!token) {
-      setLoading(false);
-      return;
-    }
+    cleanupLegacyTokenStorage();
+    let active = true;
 
     api
       .authMe()
       .then((res) => {
-        setUser(res.user);
+        if (active) setUser(res.user || null);
       })
       .catch(() => {
-        clearToken();
-        setUser(null);
+        if (active) setUser(null);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = async (email, password) => {
     const res = await api.login(email, password);
-    persistToken(res.token);
     setUser(res.user);
     return res;
   };
 
   const register = async (payload) => {
     const res = await api.registerCustomer(payload);
-    persistToken(res.token);
     setUser(res.user);
     return res;
   };
 
-  const logout = () => {
-    clearToken();
-    setUser(null);
+  const logout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // Clear local session state even if network request fails
+    } finally {
+      cleanupLegacyTokenStorage();
+      setUser(null);
+    }
   };
 
-  const updateSession = (token, nextUser) => {
-    if (token) {
-      persistToken(token);
-    }
+  const updateSession = (nextUser) => {
     if (nextUser) {
       setUser(nextUser);
     }

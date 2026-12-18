@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Minus, Plus, ShoppingBag, Star, X, Leaf } from 'lucide-react';
+import { Loader2, Minus, Plus, ShoppingBag, Star, X, Leaf } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 
 export default function ProductModal({ product, onClose }) {
-  const { addItem } = useCart();
+  const { items, updatingIds, addItem } = useCart();
   const [qty, setQty] = useState(1);
 
   useEffect(() => {
@@ -11,7 +11,13 @@ export default function ProductModal({ product, onClose }) {
   }, [product?.id]);
 
   if (!product) return null;
-  const outOfStock = Number(product.stock_quantity) <= 0;
+
+  const stockCount = Number(product.stock_quantity) || 0;
+  const outOfStock = stockCount <= 0;
+  const inCartQty = items.find((i) => i.id === product.id)?.quantity || 0;
+  const remainingAvailable = Math.max(0, stockCount - inCartQty);
+  const isUpdating = updatingIds.includes(product.id);
+  const maxSelectable = Math.max(1, remainingAvailable);
 
   return (
     <div className="overlay-center" onClick={onClose}>
@@ -68,7 +74,11 @@ export default function ProductModal({ product, onClose }) {
             )}
 
             <div style={{ fontSize: 13, fontWeight: 600, color: outOfStock ? 'var(--pg-danger)' : 'var(--pg-success)' }}>
-              {outOfStock ? 'Out of stock' : `${product.stock_quantity} in stock — Ready to ship`}
+              {outOfStock
+                ? 'Out of stock'
+                : remainingAvailable === 0
+                ? `All ${stockCount} available unit(s) already in your bag`
+                : `${product.stock_quantity} in stock — Ready to ship`}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 'auto', paddingTop: 8 }}>
@@ -82,32 +92,48 @@ export default function ProductModal({ product, onClose }) {
                 }}
               >
                 <button
+                  type="button"
                   onClick={() => setQty((q) => Math.max(1, q - 1))}
-                  style={{ border: 'none', background: 'none', padding: '10px 14px', cursor: 'pointer' }}
+                  disabled={outOfStock || qty <= 1 || isUpdating}
+                  style={{ border: 'none', background: 'none', padding: '10px 14px', cursor: qty <= 1 ? 'not-allowed' : 'pointer' }}
                 >
                   <Minus size={14} />
                 </button>
                 <span style={{ minWidth: 24, textAlign: 'center', fontWeight: 600 }}>{qty}</span>
                 <button
-                  onClick={() => setQty((q) => Math.min(product.stock_quantity || 1, q + 1))}
-                  disabled={outOfStock}
-                  style={{ border: 'none', background: 'none', padding: '10px 14px', cursor: 'pointer' }}
+                  type="button"
+                  onClick={() => setQty((q) => Math.min(maxSelectable, q + 1))}
+                  disabled={outOfStock || remainingAvailable === 0 || qty >= maxSelectable || isUpdating}
+                  style={{
+                    border: 'none',
+                    background: 'none',
+                    padding: '10px 14px',
+                    cursor: outOfStock || qty >= maxSelectable ? 'not-allowed' : 'pointer',
+                    opacity: outOfStock || qty >= maxSelectable ? 0.4 : 1
+                  }}
                 >
                   <Plus size={14} />
                 </button>
               </div>
 
               <button
+                type="button"
                 className="btn btn-primary"
                 style={{ flex: 1 }}
-                disabled={outOfStock}
-                onClick={() => {
-                  addItem(product, qty);
-                  onClose();
+                disabled={outOfStock || remainingAvailable === 0 || isUpdating}
+                onClick={async () => {
+                  const ok = await addItem(product, qty);
+                  if (ok) onClose();
                 }}
               >
-                <ShoppingBag size={16} />
-                {outOfStock ? 'Out of Stock' : 'Add to Bag'}
+                {isUpdating ? <Loader2 size={16} className="spin" /> : <ShoppingBag size={16} />}
+                {outOfStock
+                  ? 'Out of Stock'
+                  : remainingAvailable === 0
+                  ? 'Max in Bag'
+                  : isUpdating
+                  ? 'Checking Stock...'
+                  : 'Add to Bag'}
               </button>
             </div>
           </div>

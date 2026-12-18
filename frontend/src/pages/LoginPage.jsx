@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff, Flower2, Lock, Mail, Phone, Sparkles, User, UserPlus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { api } from '../api/client';
 
 export default function LoginPage() {
   const { user, isAdmin, loading: authLoading, login, register } = useAuth();
@@ -20,7 +19,6 @@ export default function LoginPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [emailNotice, setEmailNotice] = useState('');
 
   if (!authLoading && user) {
     return <Navigate to={isAdmin ? '/admin' : redirectTarget} replace />;
@@ -29,30 +27,8 @@ export default function LoginPage() {
   const switchMode = (nextMode) => {
     setMode(nextMode);
     setError('');
-    setEmailNotice('');
     setPassword('');
     setConfirmPassword('');
-  };
-
-  const handleEmailBlur = async () => {
-    const trimmed = email.trim();
-    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setEmailNotice('');
-      return;
-    }
-
-    if (mode === 'register') {
-      try {
-        const res = await api.checkEmail(trimmed);
-        if (res.exists) {
-          setEmailNotice('An account with this email already exists. You can sign in instead.');
-        } else {
-          setEmailNotice('');
-        }
-      } catch {
-        setEmailNotice('');
-      }
-    }
   };
 
   const handleSubmit = async (e) => {
@@ -64,8 +40,8 @@ export default function LoginPage() {
         setError('Please enter your full name.');
         return;
       }
-      if (password.length < 6) {
-        setError('Password must be at least 6 characters long.');
+      if (password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
+        setError('Password must be at least 8 characters and include uppercase, lowercase, and a number.');
         return;
       }
       if (password !== confirmPassword) {
@@ -178,30 +154,6 @@ export default function LoginPage() {
             </div>
 
             {error && <div className="alert-box alert-error">{error}</div>}
-            {emailNotice && !error && (
-              <div
-                className="alert-box"
-                style={{
-                  background: '#fdf7e7',
-                  color: '#7c5815',
-                  border: '1px solid #eed9a8',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 10
-                }}
-              >
-                <span>{emailNotice}</span>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline"
-                  style={{ padding: '4px 12px', fontSize: 12, flexShrink: 0 }}
-                  onClick={() => switchMode('signin')}
-                >
-                  Sign In
-                </button>
-              </div>
-            )}
 
             <form onSubmit={handleSubmit}>
               {mode === 'register' && (
@@ -234,11 +186,7 @@ export default function LoginPage() {
                     autoComplete="email"
                     required
                     value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      setEmailNotice('');
-                    }}
-                    onBlur={handleEmailBlur}
+                    onChange={(e) => setEmail(e.target.value)}
                   />
                 </div>
               </div>
@@ -268,7 +216,7 @@ export default function LoginPage() {
                     id="auth-password"
                     type={showPassword ? 'text' : 'password'}
                     className="input-control input-with-icon input-with-right-btn"
-                    placeholder={mode === 'register' ? 'At least 6 characters' : 'Enter your password'}
+                    placeholder={mode === 'register' ? '8+ chars (Aa1)' : 'Enter your password'}
                     autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                     required
                     value={password}

@@ -87,28 +87,35 @@ export default function HomePage({ externalSearch }) {
   }, []);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     setLoading(true);
+    setError('');
+    setProducts([]);
+
     api
-      .getProducts({
-        category: selectedCategory,
-        search: searchTerm,
-        sort: sortBy
-      })
+      .getProducts(
+        {
+          category: selectedCategory,
+          search: searchTerm,
+          sort: sortBy
+        },
+        { signal: controller.signal }
+      )
       .then((res) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setProducts(res.products || []);
         setError('');
       })
       .catch((err) => {
-        if (!active) return;
+        if (err.name === 'AbortError' || controller.signal.aborted) return;
         setError(err.message);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
+
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [selectedCategory, searchTerm, sortBy]);
 

@@ -21,8 +21,8 @@ export default function Navbar({ onSearchSubmit }) {
     setSearchOpen(false);
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/');
   };
 

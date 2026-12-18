@@ -1874,3 +1874,13 @@ img {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+@keyframes pg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: pg-spin 0.8s linear infinite;
+}

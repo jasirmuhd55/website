@@ -10,9 +10,9 @@ const {
   EMAIL_RE,
   normalizeEmail,
   validateStrongPassword,
-  buildAdminUser,
-  signAdminToken
+  issueAdminSession
 } = require('../utils/authHelpers');
+const { logServerError } = require('../utils/safeLogger');
 const {
   buildWhatsAppShareUrl,
   formatOrderWhatsAppMessage,
@@ -48,16 +48,15 @@ const adminController = {
         return res.status(401).json({ error: 'Invalid admin email or password.' });
       }
 
-      const token = signAdminToken(admin);
-      const user = buildAdminUser(admin);
+      const user = issueAdminSession(res, req, admin);
 
       res.json({
-        token,
         accountType: 'admin',
-        admin: user
+        admin: user,
+        user
       });
     } catch (err) {
-      console.error('Admin login error:', err);
+      logServerError('Admin login error:', err);
       res.status(500).json({ error: 'Failed to sign in.' });
     }
   },
@@ -124,12 +123,10 @@ const adminController = {
         passwordHash
       });
 
-      const token = signAdminToken(updated);
-      const user = buildAdminUser(updated);
+      const user = issueAdminSession(res, req, updated);
 
       return res.json({
         message: 'Admin credentials updated. Any other active admin sessions have been signed out.',
-        token,
         accountType: 'admin',
         admin: user,
         user
@@ -138,7 +135,7 @@ const adminController = {
       if (err.code === 'P2002') {
         return res.status(409).json({ error: 'This email address is already in use.' });
       }
-      console.error('Admin update account error:', err);
+      logServerError('Admin update account error:', err);
       return res.status(500).json({ error: 'Failed to update admin credentials.' });
     }
   },
@@ -214,8 +211,8 @@ const adminController = {
       const result = await sendAdminOrderWhatsApp(order, req.body?.phone);
       return res.json(result);
     } catch (err) {
-      console.error('Admin send WhatsApp error:', err);
-      return res.status(500).json({ error: err.message || 'Failed to send order to WhatsApp.' });
+      logServerError('Admin send WhatsApp error:', err);
+      return res.status(500).json({ error: 'Failed to send order to WhatsApp.' });
     }
   },
 
@@ -382,8 +379,8 @@ const adminController = {
       const result = await sendTestWhatsAppAlert(req.body?.adminNumber);
       res.json(result);
     } catch (err) {
-      console.error('Admin test WhatsApp error:', err);
-      res.status(500).json({ error: err.message || 'Failed to send test WhatsApp alert.' });
+      logServerError('Admin test WhatsApp error:', err);
+      res.status(500).json({ error: 'Failed to send test WhatsApp alert.' });
     }
   }
 };

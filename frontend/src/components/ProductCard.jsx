@@ -1,12 +1,16 @@
 import React from 'react';
-import { Heart, ShoppingBag, Star } from 'lucide-react';
+import { Heart, Loader2, ShoppingBag, Star } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 
 export default function ProductCard({ product, onQuickView }) {
-  const { addItem, wishlist, toggleWishlist } = useCart();
+  const { items, updatingIds, addItem, wishlist, toggleWishlist } = useCart();
   const isWishlisted = wishlist.includes(product.id);
-  const outOfStock = Number(product.stock_quantity) <= 0;
-  const lowStock = !outOfStock && Number(product.stock_quantity) <= 8;
+  const stockCount = Number(product.stock_quantity) || 0;
+  const outOfStock = stockCount <= 0;
+  const lowStock = !outOfStock && stockCount <= 8;
+  const inCartQty = items.find((i) => i.id === product.id)?.quantity || 0;
+  const maxInCart = !outOfStock && inCartQty >= stockCount;
+  const isUpdating = updatingIds.includes(product.id);
 
   return (
     <article className="product-card">
@@ -65,12 +69,18 @@ export default function ProductCard({ product, onQuickView }) {
         <button
           type="button"
           className="btn btn-primary btn-sm"
-          disabled={outOfStock}
+          disabled={outOfStock || maxInCart || isUpdating}
           onClick={() => addItem(product, 1)}
           style={{ width: '100%' }}
         >
-          <ShoppingBag size={15} />
-          {outOfStock ? 'Sold Out' : 'Add to Bag'}
+          {isUpdating ? <Loader2 size={15} className="spin" /> : <ShoppingBag size={15} />}
+          {outOfStock
+            ? 'Sold Out'
+            : isUpdating
+            ? 'Checking Stock...'
+            : maxInCart
+            ? 'Max in Bag'
+            : 'Add to Bag'}
         </button>
       </div>
     </article>
