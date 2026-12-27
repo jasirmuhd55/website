@@ -84,6 +84,16 @@ export const api = {
       body: JSON.stringify(payload)
     }),
   getPaymentConfig: () => request('/orders/payment-config'),
+  createPaymentOrder: (payload) =>
+    request('/payments/create-order', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  verifyPayment: (payload) =>
+    request('/payments/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
   createRazorpayOrder: (payload) =>
     request('/orders/razorpay/order', {
       method: 'POST',

@@ -3,13 +3,8 @@ import { Link } from 'react-router-dom';
 import { Flower2, Mail, Phone } from 'lucide-react';
 import { api } from '../api/client';
 
-const DEFAULT_CUSTOMER_CARE = {
-  email: 'care@pureglow.com',
-  phone: '+91 98765 43210'
-};
-
 export default function Footer() {
-  const [customerCare, setCustomerCare] = useState(DEFAULT_CUSTOMER_CARE);
+  const [customerCare, setCustomerCare] = useState({ email: '', phone: '' });
 
   useEffect(() => {
     let active = true;
@@ -18,18 +13,18 @@ export default function Footer() {
       .then((res) => {
         if (active && res?.customerCare) {
           setCustomerCare({
-            email: res.customerCare.email || DEFAULT_CUSTOMER_CARE.email,
-            phone: res.customerCare.phone || DEFAULT_CUSTOMER_CARE.phone
+            email: res.customerCare.email || '',
+            phone: res.customerCare.phone || ''
           });
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     const handleUpdated = (event) => {
       if (event?.detail) {
         setCustomerCare({
-          email: event.detail.email || DEFAULT_CUSTOMER_CARE.email,
-          phone: event.detail.phone || DEFAULT_CUSTOMER_CARE.phone
+          email: event.detail.email || '',
+          phone: event.detail.phone || ''
         });
       }
     };
@@ -76,22 +71,26 @@ export default function Footer() {
             <ul className="footer-links">
               <li><Link to="/checkout">Express Checkout</Link></li>
               <li><a href="/#trust-strip">30-Day Easy Returns</a></li>
-              <li>
-                <a
-                  href={`mailto:${customerCare.email}`}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                >
-                  <Mail size={14} /> {customerCare.email}
-                </a>
-              </li>
-              <li>
-                <a
-                  href={`tel:${customerCare.phone.replace(/[^\d+]/g, '')}`}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                >
-                  <Phone size={14} /> {customerCare.phone}
-                </a>
-              </li>
+              {customerCare.email && (
+                <li>
+                  <a
+                    href={`mailto:${customerCare.email}`}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  >
+                    <Mail size={14} /> {customerCare.email}
+                  </a>
+                </li>
+              )}
+              {customerCare.phone && (
+                <li>
+                  <a
+                    href={`tel:${customerCare.phone.replace(/[^\d+]/g, '')}`}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  >
+                    <Phone size={14} /> {customerCare.phone}
+                  </a>
+                </li>
+              )}
             </ul>
           </div>
 

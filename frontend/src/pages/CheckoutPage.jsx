@@ -238,11 +238,7 @@ export default function CheckoutPage() {
       clearCart();
       submittingRef.current = false;
       setSubmitting(false);
-      if (customer) {
-        navigate('/orders', { replace: true, state: { recentOrder: confirmedOrder } });
-      } else {
-        navigate('/order-confirmation', { replace: true, state: { order: confirmedOrder } });
-      }
+      navigate('/order-confirmation', { replace: true, state: { order: confirmedOrder } });
     };
 
     try {
@@ -258,14 +254,15 @@ export default function CheckoutPage() {
           throw new Error('Failed to load Razorpay Checkout. Please check your internet connection and try again.');
         }
 
-        const rpOrder = await api.createRazorpayOrder(basePayload);
+        const rpOrder = await api.createPaymentOrder(basePayload);
+        let paymentFailedHandled = false;
 
         const options = {
           key: rpOrder.keyId,
-          amount: rpOrder.amountInPaise,
+          amount: rpOrder.amount,
           currency: rpOrder.currency || 'INR',
           name: 'PureGlow Beauty & Skincare',
-          description: `Order Payment (₹${Number(rpOrder.amount).toFixed(2)})`,
+          description: `Order ${rpOrder.orderNumber || ''} (₹${Number(rpOrder.amountInRupees ?? rpOrder.amount / 100).toFixed(2)})`.trim(),
           order_id: rpOrder.razorpayOrderId,
           prefill: rpOrder.prefill,
           theme: { color: '#4B5B40' },
@@ -273,19 +270,17 @@ export default function CheckoutPage() {
             ondismiss: () => {
               submittingRef.current = false;
               setSubmitting(false);
-              setError('Razorpay payment was cancelled before completion.');
+              if (!paymentFailedHandled) {
+                setError('Payment was cancelled. Your cart has been saved — you can try again anytime.');
+              }
             }
           },
           handler: async (response) => {
             try {
-              const res = await api.checkout({
-                ...basePayload,
-                payment: {
-                  method: 'razorpay',
-                  razorpay_order_id: response.razorpay_order_id,
-                  razorpay_payment_id: response.razorpay_payment_id,
-                  razorpay_signature: response.razorpay_signature
-                }
+              const res = await api.verifyPayment({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature
               });
               completeOrderRedirect(res.order);
             } catch (verifyErr) {
@@ -298,12 +293,13 @@ export default function CheckoutPage() {
 
         const rzp = new window.Razorpay(options);
         rzp.on('payment.failed', (failureRes) => {
+          paymentFailedHandled = true;
           submittingRef.current = false;
           setSubmitting(false);
           setError(
             failureRes?.error?.description ||
               failureRes?.error?.reason ||
-              'Razorpay payment failed. Please try again.'
+              'Payment failed. Your order was not marked as paid and your cart is intact.'
           );
         });
         rzp.open();
@@ -629,7 +625,7 @@ export default function CheckoutPage() {
                     Razorpay Secure Checkout (Cards · UPI · Netbanking · Wallets)
                   </div>
                   <p style={{ margin: 0, color: 'var(--pg-muted)', fontSize: 13.5 }}>
-                    Click <strong>Pay ₹{total.toFixed(2)} with Razorpay</strong> to open the Razorpay checkout popup and complete your payment using UPI (GPay, PhonePe, Paytm), Credit/Debit Card, Netbanking, or Wallet.
+                    Click <strong>Pay Now</strong> to open the Razorpay checkout modal and complete your payment of <strong>₹{total.toFixed(2)}</strong> using UPI (GPay, PhonePe, Paytm), Credit/Debit Card, Netbanking, or Wallet.
                   </p>
                 </div>
               ) : (
@@ -844,7 +840,7 @@ export default function CheckoutPage() {
                 : !isEmailVerified
                 ? 'Verify Email to Place Order'
                 : paymentConfig.razorpayConfigured
-                ? `Pay ₹${total.toFixed(2)} with Razorpay`
+                ? `Pay Now — ₹${total.toFixed(2)}`
                 : `Pay ₹${total.toFixed(2)} & Place Order`}
             </button>
           </aside>
