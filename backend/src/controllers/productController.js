@@ -1,9 +1,33 @@
 const path = require('path');
 const ProductModel = require('../models/Product');
-const { isCloudinaryConfigured, uploadBufferToCloudinary } = require('../config/cloudinary');
+const {
+  isCloudinaryConfigured,
+  uploadBufferToCloudinary,
+  extractCloudinaryPublicId,
+  deleteCloudinaryImageByUrl
+} = require('../config/cloudinary');
 const { hasValidImageMagicBytes } = require('../middleware/upload');
 const { slugify } = require('../utils/helpers');
 const { logServerError } = require('../utils/safeLogger');
+
+/**
+ * Deletes an old Cloudinary image only if no product, category, or order item
+ * still references its URL. Never throws.
+ */
+async function cleanupUnusedCloudinaryImage(imageUrl) {
+  try {
+    if (!extractCloudinaryPublicId(imageUrl)) {
+      return;
+    }
+    const refCount = await ProductModel.countImageReferences(imageUrl);
+    if (refCount > 0) {
+      return;
+    }
+    await deleteCloudinaryImageByUrl(imageUrl);
+  } catch (err) {
+    logServerError('[CLOUDINARY] Cleanup check failed:', err);
+  }
+}
 
 const productController = {
   async uploadImage(req, res) {
@@ -160,6 +184,8 @@ const productController = {
         ? null
         : (body.compare_at_price !== undefined ? Number(body.compare_at_price) : curr.compare_at_price);
 
+      const previousImageUrl = curr.image_url;
+
       const product = await ProductModel.update(id, {
         category_id: body.category_id !== undefined ? Number(body.category_id) : curr.category_id,
         name: body.name !== undefined ? String(body.name).trim() : curr.name,
@@ -177,6 +203,10 @@ const productController = {
         is_featured: body.is_featured !== undefined ? (body.is_featured ? 1 : 0) : curr.is_featured,
         is_active: body.is_active !== undefined ? (body.is_active ? 1 : 0) : curr.is_active
       });
+
+      if (previousImageUrl && previousImageUrl !== product.image_url) {
+        await cleanupUnusedCloudinaryImage(previousImageUrl);
+      }
 
       res.json({ product });
     } catch (err) {
@@ -228,6 +258,11 @@ const productController = {
   async remove(req, res) {
     try {
       const { id } = req.params;
+      const existingProduct = await ProductModel.findById(id);
+      if (!existingProduct) {
+        return res.status(404).json({ error: 'Product not found.' });
+      }
+
       const orderRefCount = await ProductModel.countOrderReferences(id);
 
       if (orderRefCount > 0) {
@@ -242,6 +277,9 @@ const productController = {
       if (!deleted) {
         return res.status(404).json({ error: 'Product not found.' });
       }
+
+      await cleanupUnusedCloudinaryImage(existingProduct.image_url);
+
       return res.json({ deleted: true, message: 'Product permanently deleted.' });
     } catch (err) {
       console.error('Error deleting product:', err);

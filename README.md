@@ -14,7 +14,7 @@ PureGlow combines a warm, editorial beauty storefront with live inventory tracki
 - [Prerequisites](#prerequisites)
 - [Getting Started](#getting-started)
 - [Environment Variables](#environment-variables)
-- [Seeded Demo Data](#seeded-demo-data)
+- [Admin Setup](#admin-setup)
 - [Frontend Routes](#frontend-routes)
 - [API Endpoints](#api-endpoints)
 - [Available Scripts](#available-scripts)
@@ -56,10 +56,8 @@ PureGlow combines a warm, editorial beauty storefront with live inventory tracki
 ├── .gitignore
 ├── README.md
 ├── backend/                      # Model + Controller (Express REST API + Prisma ORM)
-│   ├── database/
-│   │   └── schema.sql            # Reference MySQL 8.0 SQL schema & seed data
 │   ├── prisma/
-│   │   └── schema.prisma         # Prisma ORM schema for MySQL
+│   │   └── schema.prisma         # Prisma ORM schema for MySQL (single source of truth)
 │   ├── src/
 │   │   ├── config/
 │   │   │   ├── cloudinary.js     # Cloudinary SDK config & buffer upload helper
@@ -90,8 +88,7 @@ PureGlow combines a warm, editorial beauty storefront with live inventory tracki
 │   │   │   └── products.js       # /api/products routes
 │   │   ├── utils/
 │   │   │   ├── helpers.js        # Shipping, slug & transaction ID helpers
-│   │   │   ├── initDb.js         # Auto-creates DB, tables, seed data & default admin
-│   │   │   └── seedRunner.js     # Standalone DB initialization runner
+│   │   │   └── razorpayService.js # Official Razorpay SDK & signature verification
 │   │   ├── app.js                # Express app configuration & middleware
 │   │   └── server.js             # Server entry point (default port 5000)
 │   ├── .env.example              # Environment variable template
@@ -140,7 +137,6 @@ Copy-Item .env.example .env
 npm install
 npx prisma generate
 npx prisma db push
-npm run db:init
 npm run dev
 ```
 
@@ -153,11 +149,10 @@ cp .env.example .env
 npm install
 npx prisma generate
 npx prisma db push
-npm run db:init
 npm run dev
 ```
 
-> **Note:** `npx prisma db push` syncs `backend/prisma/schema.prisma` to MySQL, and `npm run db:init` (or backend startup) seeds initial categories, products, and the default admin account via Prisma if not yet present.
+> **Note:** `npx prisma db push` syncs `backend/prisma/schema.prisma` to MySQL. All categories, products, and site settings are managed dynamically via the Admin Dashboard (no static seed data or raw SQL files). If the `admins` table is empty and `ADMIN_EMAIL` / `ADMIN_PASSWORD` are set in `backend/.env`, the backend creates your initial admin account on startup.
 
 The backend API runs at **`http://localhost:5000`** (health check: `GET /api/health`).
 
@@ -190,9 +185,9 @@ Configured in `backend/.env` (see `backend/.env.example`):
 | `DB_NAME` | `pureglow_db` | MySQL database name |
 | `DATABASE_URL` | `mysql://root:...@127.0.0.1:3306/pureglow_db` | Prisma MySQL connection string |
 | `JWT_SECRET` | `pureglow_super_secret_jwt_key_change_me` | Secret key for signing JWT tokens (change in production) |
-| `ADMIN_NAME` | `PureGlow Admin` | Default seeded admin display name |
-| `ADMIN_EMAIL` | `admin@pureglow.com` | Default seeded admin email |
-| `ADMIN_PASSWORD` | `Admin@12345` | Default seeded admin password |
+| `ADMIN_NAME` | `Admin` | Optional initial admin display name (used only if `admins` table is empty) |
+| `ADMIN_EMAIL` | *(empty)* | Optional initial admin email (used only if `admins` table is empty) |
+| `ADMIN_PASSWORD` | *(empty)* | Optional initial admin password (used only if `admins` table is empty) |
 | `RAZORPAY_KEY_ID` | *(empty)* | Razorpay Key ID (leave blank for built-in sandbox payment fallback) |
 | `RAZORPAY_KEY_SECRET` | *(empty)* | Razorpay Key Secret for server-side order creation & signature verification |
 | `CLOUDINARY_CLOUD_NAME` | *(empty)* | Cloudinary cloud name for product image uploads |
@@ -202,12 +197,10 @@ Configured in `backend/.env` (see `backend/.env.example`):
 
 ---
 
-## Seeded Demo Data
-
-### Default Admin Account
+## Admin Setup
 - **URL:** `http://localhost:5173/admin` (redirects to `/login` when unauthenticated)
-- **Email:** `admin@pureglow.com` (or `ADMIN_EMAIL` from `backend/.env`)
-- **Password:** `Admin@12345` (or `ADMIN_PASSWORD` from `backend/.env`)
+- Set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and optional `ADMIN_NAME` in `backend/.env`. When the `admins` table is empty, the server creates that initial super admin automatically on startup.
+- Create categories, products, and customer care details directly inside `/admin`.
 
 ---
 
@@ -261,7 +254,6 @@ Configured in `backend/.env` (see `backend/.env.example`):
 - `npm run dev` — Run server with file watching (`node --watch src/server.js`)
 - `npm run prisma:generate` — Generate Prisma Client from `prisma/schema.prisma`
 - `npm run prisma:push` — Push Prisma schema to MySQL
-- `npm run db:init` — Seed initial catalog and default admin via Prisma
 
 ### Frontend (`frontend/`)
 - `npm run dev` — Start Vite development server (`localhost:5173`)

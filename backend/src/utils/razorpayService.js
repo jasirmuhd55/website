@@ -1,11 +1,15 @@
 const crypto = require('crypto');
+const Razorpay = require('razorpay');
 
-const RAZORPAY_API_BASE = 'https://api.razorpay.com/v1';
+let cachedClient = null;
+let cachedKeyId = '';
+let cachedKeySecret = '';
 
 function getRazorpayCredentials() {
   const keyId = String(process.env.RAZORPAY_KEY_ID || '').trim();
   const keySecret = String(process.env.RAZORPAY_KEY_SECRET || '').trim();
-  return { keyId, keySecret };
+  const webhookSecret = String(process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+  return { keyId, keySecret, webhookSecret };
 }
 
 function isRazorpayConfigured() {
@@ -13,40 +17,57 @@ function isRazorpayConfigured() {
   return Boolean(keyId && keySecret);
 }
 
-function getAuthHeader(keyId, keySecret) {
-  return `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
+function isWebhookSecretConfigured() {
+  const { webhookSecret } = getRazorpayCredentials();
+  return Boolean(webhookSecret);
 }
 
-async function razorpayRequest(path, { method = 'GET', body } = {}) {
+function getRazorpayClient() {
   const { keyId, keySecret } = getRazorpayCredentials();
   if (!keyId || !keySecret) {
-    const err = new Error('Razorpay is not configured. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in backend/.env.');
+    const err = new Error(
+      'Razorpay is not configured. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in backend/.env.'
+    );
     err.statusCode = 503;
     throw err;
   }
 
-  const res = await fetch(`${RAZORPAY_API_BASE}${path}`, {
-    method,
-    headers: {
-      Authorization: getAuthHeader(keyId, keySecret),
-      'Content-Type': 'application/json'
-    },
-    ...(body ? { body: JSON.stringify(body) } : {})
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const message = data?.error?.description || data?.error?.reason || `Razorpay API error (${res.status})`;
-    const err = new Error(message);
-    err.statusCode = res.status >= 400 && res.status < 500 ? 400 : 502;
-    throw err;
+  if (!cachedClient || cachedKeyId !== keyId || cachedKeySecret !== keySecret) {
+    cachedClient = new Razorpay({
+      key_id: keyId,
+      key_secret: keySecret
+    });
+    cachedKeyId = keyId;
+    cachedKeySecret = keySecret;
   }
 
-  return data;
+  return cachedClient;
+}
+
+function extractRazorpayError(err, fallbackMessage) {
+  const message =
+    err?.error?.description ||
+    err?.error?.reason ||
+    err?.message ||
+    fallbackMessage;
+  const wrapped = new Error(message);
+  const status = Number(err?.statusCode);
+  wrapped.statusCode = status >= 400 && status < 500 ? 400 : 502;
+  return wrapped;
+}
+
+function safeCompareHex(expectedHex, receivedHex) {
+  if (!expectedHex || !receivedHex) return false;
+  const expectedBuf = Buffer.from(String(expectedHex), 'utf8');
+  const receivedBuf = Buffer.from(String(receivedHex), 'utf8');
+  if (expectedBuf.length !== receivedBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(expectedBuf, receivedBuf);
 }
 
 /**
- * Create a Razorpay order for the server-computed INR total.
+ * Create a Razorpay order via the official SDK for the server-computed INR total.
  */
 async function createRazorpayOrder({ amountInRupees, receipt, notes = {} }) {
   const amountInPaise = Math.round(Number(amountInRupees) * 100);
@@ -56,25 +77,26 @@ async function createRazorpayOrder({ amountInRupees, receipt, notes = {} }) {
     throw err;
   }
 
-  const order = await razorpayRequest('/orders', {
-    method: 'POST',
-    body: {
+  const client = getRazorpayClient();
+  try {
+    const order = await client.orders.create({
       amount: amountInPaise,
       currency: 'INR',
       receipt: String(receipt || `pg_${Date.now()}`).slice(0, 40),
-      payment_capture: 1,
       notes
-    }
-  });
+    });
 
-  return {
-    ...order,
-    amountInPaise
-  };
+    return {
+      ...order,
+      amountInPaise: Number(order.amount ?? amountInPaise)
+    };
+  } catch (err) {
+    throw extractRazorpayError(err, 'Failed to create Razorpay order.');
+  }
 }
 
 /**
- * Verify Razorpay checkout callback HMAC-SHA256 signature.
+ * Verify Razorpay checkout callback HMAC-SHA256 signature using timingSafeEqual.
  */
 function verifyRazorpaySignature({ razorpay_order_id, razorpay_payment_id, razorpay_signature }) {
   const { keySecret } = getRazorpayCredentials();
@@ -87,33 +109,51 @@ function verifyRazorpaySignature({ razorpay_order_id, razorpay_payment_id, razor
     .update(`${razorpay_order_id}|${razorpay_payment_id}`)
     .digest('hex');
 
-  const expectedBuf = Buffer.from(expected, 'utf8');
-  const receivedBuf = Buffer.from(String(razorpay_signature), 'utf8');
-  if (expectedBuf.length !== receivedBuf.length) {
-    return false;
-  }
-
-  return crypto.timingSafeEqual(expectedBuf, receivedBuf);
+  return safeCompareHex(expected, razorpay_signature);
 }
 
 /**
- * Fetch payment from Razorpay and ensure it is captured (capturing authorized payments if needed).
+ * Verify Razorpay webhook HMAC-SHA256 signature against the raw JSON request body.
+ */
+function verifyWebhookSignature(rawBody, signatureHeader) {
+  const { webhookSecret } = getRazorpayCredentials();
+  if (!webhookSecret || !signatureHeader || !rawBody) {
+    return false;
+  }
+
+  const payload = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(String(rawBody), 'utf8');
+  const expected = crypto
+    .createHmac('sha256', webhookSecret)
+    .update(payload)
+    .digest('hex');
+
+  return safeCompareHex(expected, signatureHeader);
+}
+
+/**
+ * Fetch payment from Razorpay and capture it if still authorized.
  */
 async function fetchAndCaptureRazorpayPayment(razorpayPaymentId) {
-  let payment = await razorpayRequest(`/payments/${encodeURIComponent(razorpayPaymentId)}`);
+  const client = getRazorpayClient();
+  let payment;
+  try {
+    payment = await client.payments.fetch(razorpayPaymentId);
 
-  if (payment.status === 'authorized') {
-    payment = await razorpayRequest(`/payments/${encodeURIComponent(razorpayPaymentId)}/capture`, {
-      method: 'POST',
-      body: {
-        amount: payment.amount,
-        currency: payment.currency || 'INR'
-      }
-    });
+    if (payment.status === 'authorized') {
+      payment = await client.payments.capture(
+        razorpayPaymentId,
+        payment.amount,
+        payment.currency || 'INR'
+      );
+    }
+  } catch (err) {
+    throw extractRazorpayError(err, 'Unable to fetch Razorpay payment details.');
   }
 
   if (payment.status !== 'captured') {
-    const err = new Error(`Razorpay payment is not captured (status: ${payment.status || 'unknown'}).`);
+    const err = new Error(
+      `Razorpay payment is not captured (status: ${payment.status || 'unknown'}).`
+    );
     err.statusCode = 402;
     throw err;
   }
@@ -173,8 +213,11 @@ function mapRazorpayPaymentFields(rpPayment, razorpayOrderId) {
 module.exports = {
   getRazorpayCredentials,
   isRazorpayConfigured,
+  isWebhookSecretConfigured,
+  getRazorpayClient,
   createRazorpayOrder,
   verifyRazorpaySignature,
+  verifyWebhookSignature,
   fetchAndCaptureRazorpayPayment,
   mapRazorpayPaymentFields
 };

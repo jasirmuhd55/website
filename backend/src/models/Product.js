@@ -259,6 +259,19 @@ const ProductModel = {
     });
   },
 
+  async countImageReferences(imageUrl) {
+    const url = String(imageUrl || '').trim();
+    if (!url) return 0;
+
+    const [productCount, categoryCount, orderItemCount] = await Promise.all([
+      prisma.product.count({ where: { image_url: url } }),
+      prisma.category.count({ where: { image_url: url } }),
+      prisma.orderItem.count({ where: { product_image: url } })
+    ]);
+
+    return productCount + categoryCount + orderItemCount;
+  },
+
   async archive(id) {
     await prisma.product.update({
       where: { id: Number(id) },

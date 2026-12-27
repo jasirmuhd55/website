@@ -3,6 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const apiRoutes = require('./routes');
+const paymentController = require('./controllers/paymentController');
 const { getAllowedOrigins, verifyCsrfOrigin } = require('./middleware/csrf');
 const { logServerError } = require('./utils/safeLogger');
 
@@ -39,6 +40,14 @@ app.use(
 );
 
 app.use(cookieParser());
+
+// Razorpay webhook MUST use raw body BEFORE express.json() and bypass browser CSRF Origin check
+app.post(
+  '/api/payments/webhook',
+  express.raw({ type: 'application/json' }),
+  paymentController.handleWebhook
+);
+
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 

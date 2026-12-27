@@ -16,26 +16,7 @@ const WHATSAPP_KEYS = {
 
 const ALL_WHATSAPP_KEY_LIST = Object.values(WHATSAPP_KEYS);
 
-const DEFAULT_CUSTOMER_CARE = {
-  email: 'care@pureglow.com',
-  phone: '+91 98765 43210'
-};
-
 const SiteSettingModel = {
-  async seedDefaults() {
-    const defaults = [
-      { setting_key: CUSTOMER_CARE_EMAIL_KEY, setting_value: DEFAULT_CUSTOMER_CARE.email },
-      { setting_key: CUSTOMER_CARE_PHONE_KEY, setting_value: DEFAULT_CUSTOMER_CARE.phone },
-      { setting_key: WHATSAPP_KEYS.autoEnabled, setting_value: 'true' },
-      { setting_key: WHATSAPP_KEYS.provider, setting_value: 'auto' }
-    ];
-
-    await prisma.siteSetting.createMany({
-      data: defaults,
-      skipDuplicates: true
-    });
-  },
-
   async getMap(keys) {
     const rows = await prisma.siteSetting.findMany({
       where: { setting_key: { in: keys } },
@@ -60,8 +41,8 @@ const SiteSettingModel = {
   async getCustomerCare() {
     const map = await this.getMap([CUSTOMER_CARE_EMAIL_KEY, CUSTOMER_CARE_PHONE_KEY]);
     return {
-      email: map.get(CUSTOMER_CARE_EMAIL_KEY) || DEFAULT_CUSTOMER_CARE.email,
-      phone: map.get(CUSTOMER_CARE_PHONE_KEY) || DEFAULT_CUSTOMER_CARE.phone
+      email: map.get(CUSTOMER_CARE_EMAIL_KEY) || '',
+      phone: map.get(CUSTOMER_CARE_PHONE_KEY) || ''
     };
   },
 

@@ -191,6 +191,12 @@ const schemas = {
     verificationToken: cleanString(10, 2048, 'Email verification token')
   }),
 
+  razorpayVerify: z.object({
+    razorpay_order_id: cleanString(1, 120, 'Razorpay order ID'),
+    razorpay_payment_id: cleanString(1, 120, 'Razorpay payment ID'),
+    razorpay_signature: cleanString(1, 256, 'Razorpay signature')
+  }),
+
   checkout: z.object({
     items: z.array(cartItemSchema).min(1, 'Your shopping bag is empty.').max(50),
     shipping: shippingSchema,

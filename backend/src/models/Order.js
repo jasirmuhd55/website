@@ -58,8 +58,10 @@ const OrderModel = {
         subtotal: data.subtotal,
         shipping_amount: data.shipping_amount,
         total_amount: data.total_amount,
-        order_status: 'confirmed',
-        payment_status: 'paid'
+        order_status: data.order_status || 'confirmed',
+        payment_status: data.payment_status || 'paid',
+        razorpay_order_id: data.razorpay_order_id ?? null,
+        razorpay_payment_id: data.razorpay_payment_id ?? null
       }
     });
     return order.id;
@@ -357,6 +359,30 @@ const OrderModel = {
       where: { id: Number(id) },
       data: { order_status: orderStatus }
     });
+  },
+
+  async findByRazorpayOrderIdInTx(tx, razorpayOrderId) {
+    if (!razorpayOrderId) return null;
+    const order = await tx.order.findUnique({
+      where: { razorpay_order_id: String(razorpayOrderId) },
+      include: { items: true }
+    });
+    return order ? { ...serializeOrder(order), items: order.items.map(serializeOrderItem) } : null;
+  },
+
+  async markPaidIfPendingInTx(tx, id, razorpayPaymentId) {
+    const result = await tx.order.updateMany({
+      where: {
+        id: Number(id),
+        payment_status: 'pending'
+      },
+      data: {
+        order_status: 'confirmed',
+        payment_status: 'paid',
+        razorpay_payment_id: razorpayPaymentId || null
+      }
+    });
+    return result.count > 0;
   },
 
   async markCancelledAndRefunded(tx, id) {
