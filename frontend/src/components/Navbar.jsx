@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
+  ChevronDown,
   Flower2,
   Heart,
   LogIn,
   LogOut,
+  MapPin,
   Menu,
+  Package,
   Search,
   ShieldCheck,
   ShoppingBag,
@@ -20,8 +23,39 @@ export default function Navbar({ onSearchSubmit }) {
   const { user, isAdmin, logout } = useAuth();
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
   const navigate = useNavigate();
+  const location = useLocation();
+  const accountMenuRef = useRef(null);
+
+  useEffect(() => {
+    setAccountMenuOpen(false);
+    setMobileMenuOpen(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return undefined;
+
+    const handleClickOutside = (event) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(event.target)) {
+        setAccountMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setAccountMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [accountMenuOpen]);
 
   const submitSearchQuery = (e) => {
     e.preventDefault();
@@ -36,13 +70,16 @@ export default function Navbar({ onSearchSubmit }) {
   };
 
   const handleLogout = async () => {
+    setAccountMenuOpen(false);
     setMobileMenuOpen(false);
     await logout();
     navigate('/');
   };
 
   const closeMenu = () => setMobileMenuOpen(false);
-  const firstName = user?.name ? user.name.trim().split(/\s+/)[0] : '';
+  const closeAccountMenu = () => setAccountMenuOpen(false);
+  const displayName = user?.name ? user.name.trim() : isAdmin ? 'Admin' : 'Account';
+  const firstName = displayName.split(/\s+/)[0];
 
   return (
     <header className="navbar">
@@ -64,7 +101,7 @@ export default function Navbar({ onSearchSubmit }) {
           <NavLink to="/products">Products</NavLink>
           <a href="/#beauty-story">About</a>
           <a href="/#beauty-blog">Blog</a>
-          <NavLink to="/checkout">Checkout</NavLink>
+          <NavLink to="/contact">Contact</NavLink>
         </nav>
 
         <div className="nav-actions">
@@ -119,27 +156,78 @@ export default function Navbar({ onSearchSubmit }) {
           </button>
 
           {user ? (
-            <div className="nav-account-group nav-desktop-only">
-              {isAdmin ? (
-                <Link to="/admin" className="nav-login-btn nav-login-btn-active" title="Open Admin Panel">
-                  <ShieldCheck size={15} />
-                  <span>Admin Panel</span>
-                </Link>
-              ) : (
-                <Link to="/orders" className="nav-login-btn nav-login-btn-active" title={`View orders for ${user.email}`}>
-                  <User size={15} />
-                  <span>{firstName || 'My Orders'}</span>
-                </Link>
-              )}
+            <div className="nav-account-dropdown nav-desktop-only" ref={accountMenuRef}>
               <button
                 type="button"
-                className="icon-btn"
-                onClick={handleLogout}
-                title="Sign Out"
-                aria-label="Sign Out"
+                className="nav-login-btn nav-login-btn-active"
+                onClick={() => setAccountMenuOpen((prev) => !prev)}
+                aria-expanded={accountMenuOpen}
+                aria-haspopup="menu"
               >
-                <LogOut size={16} />
+                {isAdmin ? <ShieldCheck size={15} /> : <User size={15} />}
+                <span className="nav-account-name">{firstName}</span>
+                <ChevronDown
+                  size={14}
+                  style={{
+                    transform: accountMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                    transition: 'transform 0.18s ease'
+                  }}
+                />
               </button>
+
+              {accountMenuOpen && (
+                <div className="nav-dropdown-menu" role="menu">
+                  <div className="nav-dropdown-header">
+                    <div className="nav-dropdown-name">{displayName}</div>
+                    <div className="nav-dropdown-email">{user.email}</div>
+                  </div>
+
+                  {isAdmin ? (
+                    <Link
+                      to="/admin"
+                      className="nav-dropdown-item"
+                      role="menuitem"
+                      onClick={closeAccountMenu}
+                    >
+                      <ShieldCheck size={16} />
+                      <span>Admin Panel</span>
+                    </Link>
+                  ) : (
+                    <>
+                      <Link
+                        to="/orders"
+                        className="nav-dropdown-item"
+                        role="menuitem"
+                        onClick={closeAccountMenu}
+                      >
+                        <Package size={16} />
+                        <span>My Orders</span>
+                      </Link>
+                      <Link
+                        to="/profile"
+                        className="nav-dropdown-item"
+                        role="menuitem"
+                        onClick={closeAccountMenu}
+                      >
+                        <MapPin size={16} />
+                        <span>Edit Profile &amp; Address</span>
+                      </Link>
+                    </>
+                  )}
+
+                  <div className="nav-dropdown-divider" />
+
+                  <button
+                    type="button"
+                    className="nav-dropdown-item nav-dropdown-logout"
+                    role="menuitem"
+                    onClick={handleLogout}
+                  >
+                    <LogOut size={16} />
+                    <span>Logout</span>
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <Link to="/login" className="nav-login-btn nav-desktop-only">
@@ -194,30 +282,44 @@ export default function Navbar({ onSearchSubmit }) {
               <a href="/#beauty-blog" onClick={closeMenu}>
                 Blog
               </a>
-              <NavLink to="/checkout" onClick={closeMenu}>
-                Checkout
+              <NavLink to="/contact" onClick={closeMenu}>
+                Contact
               </NavLink>
             </nav>
 
-            <div className="mobile-nav-footer">
+            <div className="mobile-nav-account">
               {user ? (
                 <>
+                  <div className="nav-dropdown-header" style={{ padding: '4px 6px 8px' }}>
+                    <div className="nav-dropdown-name">{displayName}</div>
+                    <div className="nav-dropdown-email">{user.email}</div>
+                  </div>
                   {isAdmin ? (
-                    <Link to="/admin" className="btn btn-primary" onClick={closeMenu} style={{ flex: 1 }}>
+                    <Link to="/admin" className="btn btn-primary" onClick={closeMenu} style={{ width: '100%' }}>
                       <ShieldCheck size={16} /> Admin Panel
                     </Link>
                   ) : (
-                    <Link to="/orders" className="btn btn-primary" onClick={closeMenu} style={{ flex: 1 }}>
-                      <User size={16} /> {firstName || 'My Orders'}
-                    </Link>
+                    <div className="mobile-nav-links" style={{ paddingTop: 0 }}>
+                      <Link to="/orders" onClick={closeMenu} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Package size={16} /> My Orders
+                      </Link>
+                      <Link to="/profile" onClick={closeMenu} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <MapPin size={16} /> Edit Profile &amp; Address
+                      </Link>
+                    </div>
                   )}
-                  <button type="button" className="btn btn-outline" onClick={handleLogout}>
-                    <LogOut size={16} /> Sign Out
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={handleLogout}
+                    style={{ width: '100%', color: 'var(--pg-danger)', borderColor: '#d9b5b1' }}
+                  >
+                    <LogOut size={16} /> Logout
                   </button>
                 </>
               ) : (
                 <Link to="/login" className="btn btn-primary" onClick={closeMenu} style={{ width: '100%' }}>
-                  <LogIn size={16} /> Login / Register
+                  <LogIn size={16} /> Login
                 </Link>
               )}
             </div>

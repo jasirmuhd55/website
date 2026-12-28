@@ -61,6 +61,7 @@ export default function Footer() {
               <li><Link to="/products">All Products</Link></li>
               <li><a href="/#beauty-story">Our Story</a></li>
               <li><a href="/#beauty-blog">Beauty Journal</a></li>
+              <li><Link to="/contact">Contact Us</Link></li>
               <li><Link to="/login">Customer Login</Link></li>
               <li><Link to="/orders">My Orders</Link></li>
             </ul>

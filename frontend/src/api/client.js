@@ -2,7 +2,8 @@ const API_BASE = '/api';
 
 const SKIP_REFRESH_PATHS = new Set([
   '/auth/login',
-  '/auth/register',
+  '/auth/otp/send',
+  '/auth/otp/verify',
   '/auth/refresh',
   '/auth/logout',
   '/admin/login'
@@ -73,16 +74,6 @@ export const api = {
         items: items.map((i) => ({ productId: i.id, quantity: i.quantity }))
       })
     }),
-  sendCheckoutEmailOtp: (email) =>
-    request('/orders/email-verification/send', {
-      method: 'POST',
-      body: JSON.stringify({ email })
-    }),
-  verifyCheckoutEmailOtp: (payload) =>
-    request('/orders/email-verification/verify', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    }),
   getPaymentConfig: () => request('/orders/payment-config'),
   createPaymentOrder: (payload) =>
     request('/payments/create-order', {
@@ -105,14 +96,19 @@ export const api = {
       body: JSON.stringify(payload)
     }),
 
-  // Unified Auth (Customer & Admin via HttpOnly cookies)
+  // Unified Auth (Email OTP for customers, password for admin via HttpOnly cookies)
   login: (email, password) =>
     request('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password })
     }),
-  registerCustomer: (payload) =>
-    request('/auth/register', {
+  sendLoginOtp: (email) =>
+    request('/auth/otp/send', {
+      method: 'POST',
+      body: JSON.stringify({ email })
+    }),
+  verifyLoginOtp: (payload) =>
+    request('/auth/otp/verify', {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
@@ -121,6 +117,11 @@ export const api = {
       method: 'POST'
     }),
   authMe: () => request('/auth/me'),
+  updateProfile: (payload) =>
+    request('/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
   getMyOrders: () => request('/auth/orders'),
   getMyOrderById: (id) => request(`/auth/orders/${id}`),
 

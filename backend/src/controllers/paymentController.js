@@ -1,10 +1,8 @@
-const jwt = require('jsonwebtoken');
 const { prisma } = require('../config/db');
 const OrderModel = require('../models/Order');
 const PaymentModel = require('../models/Payment');
 const ProductModel = require('../models/Product');
-const EmailVerificationModel = require('../models/EmailVerification');
-const { JWT_SECRET, normalizeEmail } = require('../utils/authHelpers');
+const { normalizeEmail } = require('../utils/authHelpers');
 const { sendAdminOrderWhatsApp } = require('../utils/whatsappService');
 const { logServerError } = require('../utils/safeLogger');
 const {
@@ -37,37 +35,6 @@ function mergeCartItems(items) {
     mergedMap.set(pid, (mergedMap.get(pid) || 0) + qty);
   }
   return mergedMap;
-}
-
-function verifyCheckoutEmailJwt(verificationToken, cleanEmail) {
-  if (!verificationToken) {
-    throw createHttpError(
-      400,
-      'Please verify your email address with a verification code before placing your order.'
-    );
-  }
-
-  let decodedVerification;
-  try {
-    decodedVerification = jwt.verify(String(verificationToken), JWT_SECRET);
-  } catch {
-    throw createHttpError(
-      403,
-      'Email verification expired or invalid. Please request a new verification code.'
-    );
-  }
-
-  if (
-    decodedVerification.purpose !== 'checkout_email' ||
-    decodedVerification.email !== cleanEmail
-  ) {
-    throw createHttpError(
-      403,
-      'Email verification does not match this checkout email. Please verify again.'
-    );
-  }
-
-  return decodedVerification;
 }
 
 async function computeOrderPricingFromDb(dbClient, items) {
@@ -250,26 +217,10 @@ const paymentController = {
       });
     }
 
-    const { items, shipping, verificationToken } = req.body;
-    const cleanEmail = normalizeEmail(shipping.customer_email);
+    const { items, shipping } = req.body;
+    const cleanEmail = normalizeEmail(req.user?.email || shipping.customer_email);
 
     try {
-      const decodedVerification = verifyCheckoutEmailJwt(verificationToken, cleanEmail);
-      const verificationRecord = await EmailVerificationModel.findLatestByIdAndEmail(
-        decodedVerification.verificationId,
-        cleanEmail
-      );
-      if (
-        !verificationRecord ||
-        !verificationRecord.verified_at ||
-        verificationRecord.consumed_at ||
-        new Date(verificationRecord.expires_at) <= new Date()
-      ) {
-        return res.status(403).json({
-          error: 'Email verification expired or was already used. Please verify your email again.'
-        });
-      }
-
       const pricing = await computeOrderPricingFromDb(prisma, items);
       const orderNumber = generateOrderNumber();
 

@@ -161,24 +161,41 @@ const schemas = {
     password: z.string({ required_error: 'Password is required.' }).min(1, 'Password is required.').max(128)
   }),
 
-  register: z.object({
-    name: cleanString(2, 120, 'Full name'),
-    email: emailSchema,
-    phone: optionalPhoneSchema,
-    password: strongPasswordSchema
-  }),
-
-  emailOnly: z.object({
+  otpSend: z.object({
     email: emailSchema
   }),
 
-  verifyEmailOtp: z.object({
-    verificationId: z.coerce.number().int().positive('Verification ID is required.'),
+  otpVerify: z.object({
+    verificationId: z.coerce.number().int().positive('Verification session is required.'),
     email: emailSchema,
     code: z.preprocess(
       (v) => cleanText(v),
-      z.string().regex(/^\d{6}$/, 'Please enter the 6-digit verification code.')
+      z.string().regex(/^\d{6}$/, 'Please enter the 6-digit login code.')
     )
+  }),
+
+  customerProfileUpdate: z.object({
+    name: cleanString(2, 120, 'Full name'),
+    phone: optionalPhoneSchema,
+    address_line1: optionalCleanString(255, 'Street address'),
+    address_line2: optionalCleanString(255, 'Apartment / Landmark'),
+    city: optionalCleanString(100, 'City'),
+    state: optionalCleanString(100, 'State / Province'),
+    postal_code: z.preprocess(
+      (v) => {
+        if (v === undefined || v === null) return null;
+        const cleaned = cleanText(v);
+        return cleaned === '' ? null : cleaned;
+      },
+      z
+        .string()
+        .min(3, 'Please enter a valid postal / ZIP code.')
+        .max(20, 'Postal / ZIP code is too long.')
+        .regex(/^[A-Za-z0-9\s-]+$/, 'Please enter a valid postal / ZIP code.')
+        .nullable()
+        .optional()
+    ),
+    country: optionalCleanString(100, 'Country')
   }),
 
   cartValidate: z.object({
@@ -187,8 +204,7 @@ const schemas = {
 
   razorpayOrder: z.object({
     items: z.array(cartItemSchema).min(1, 'Your shopping bag is empty.').max(50),
-    shipping: shippingSchema,
-    verificationToken: cleanString(10, 2048, 'Email verification token')
+    shipping: shippingSchema
   }),
 
   razorpayVerify: z.object({
@@ -200,7 +216,6 @@ const schemas = {
   checkout: z.object({
     items: z.array(cartItemSchema).min(1, 'Your shopping bag is empty.').max(50),
     shipping: shippingSchema,
-    verificationToken: cleanString(10, 2048, 'Email verification token'),
     payment: z.object({
       method: z.enum(['razorpay', 'card', 'upi', 'wallet'], {
         errorMap: () => ({ message: 'Please choose a valid online payment method.' })

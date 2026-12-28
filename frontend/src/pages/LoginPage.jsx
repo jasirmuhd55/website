@@ -1,71 +1,144 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, Eye, EyeOff, Flower2, Lock, Mail, Phone, Sparkles, User, UserPlus } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Flower2,
+  KeyRound,
+  Loader2,
+  Lock,
+  Mail,
+  ShieldCheck,
+  Sparkles
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginPage() {
-  const { user, isAdmin, loading: authLoading, login, register } = useAuth();
+  const { user, isAdmin, loading: authLoading, login, sendOtp, verifyOtp } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTarget = location.state?.from || '/';
 
-  const [mode, setMode] = useState(location.state?.mode === 'register' ? 'register' : 'signin');
-  const [name, setName] = useState('');
+  // 'otp' (default customer email OTP login) | 'admin' (admin email + password)
+  const [authView, setAuthView] = useState('otp');
+
+  // Email OTP state
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [verificationId, setVerificationId] = useState(null);
+  const [maskedEmail, setMaskedEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [sandboxCode, setSandboxCode] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  // Admin password state
+  const [adminPassword, setAdminPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = setTimeout(() => setResendCooldown((sec) => sec - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   if (!authLoading && user) {
     return <Navigate to={isAdmin ? '/admin' : redirectTarget} replace />;
   }
 
-  const switchMode = (nextMode) => {
-    setMode(nextMode);
+  const resetOtpFlow = () => {
+    setVerificationId(null);
+    setMaskedEmail('');
+    setOtpCode('');
+    setSandboxCode('');
+    setResendCooldown(0);
+    setNotice('');
     setError('');
-    setPassword('');
-    setConfirmPassword('');
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const switchView = (nextView) => {
+    setAuthView(nextView);
     setError('');
+    setNotice('');
+    setAdminPassword('');
+    if (nextView === 'admin') {
+      setOtpCode('');
+    }
+  };
 
-    if (mode === 'register') {
-      if (name.trim().length < 2) {
-        setError('Please enter your full name.');
-        return;
-      }
-      if (password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
-        setError('Password must be at least 8 characters and include uppercase, lowercase, and a number.');
-        return;
-      }
-      if (password !== confirmPassword) {
-        setError('Passwords do not match.');
-        return;
-      }
+  const handleSendOtp = async (e) => {
+    if (e) e.preventDefault();
+    setError('');
+    setNotice('');
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Please enter a valid email address.');
+      return;
     }
 
     setSubmitting(true);
     try {
-      if (mode === 'signin') {
-        const res = await login(email.trim(), password);
-        if (res.accountType === 'admin') {
-          navigate('/admin', { replace: true });
-        } else {
-          navigate(redirectTarget, { replace: true });
-        }
+      const res = await sendOtp(cleanEmail);
+      setVerificationId(res.verificationId);
+      setMaskedEmail(res.maskedEmail || cleanEmail);
+      setOtpCode('');
+      setSandboxCode(res.sandboxCode || '');
+      setResendCooldown(30);
+      setNotice(
+        res.deliveryMode === 'sandbox'
+          ? `Sandbox mode: preview code generated for ${res.maskedEmail || cleanEmail}.`
+          : `We sent a 6-digit login code to ${res.maskedEmail || cleanEmail}.`
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setError('');
+
+    const cleanCode = otpCode.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setError('Please enter the 6-digit code sent to your email.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await verifyOtp({
+        verificationId,
+        email: email.trim().toLowerCase(),
+        code: cleanCode
+      });
+      if (res.isNewCustomer) {
+        navigate(redirectTarget === '/' ? '/profile' : redirectTarget, { replace: true });
       } else {
-        await register({
-          name: name.trim(),
-          email: email.trim(),
-          phone: phone.trim(),
-          password
-        });
+        navigate(redirectTarget, { replace: true });
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAdminLogin = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      const res = await login(email.trim(), adminPassword);
+      if (res.accountType === 'admin') {
+        navigate('/admin', { replace: true });
+      } else {
         navigate(redirectTarget, { replace: true });
       }
     } catch (err) {
@@ -83,207 +156,240 @@ export default function LoginPage() {
           <div className="auth-aside">
             <div>
               <div className="auth-badge">
-                <Sparkles size={14} /> PureGlow Member Portal
+                <Sparkles size={14} /> Passwordless Sign-In
               </div>
-              <h1 className="font-serif" style={{ fontSize: 42, lineHeight: 1.08, margin: '14px 0 12px', color: '#fff' }}>
+              <h1
+                className="font-serif"
+                style={{ fontSize: 42, lineHeight: 1.08, margin: '14px 0 12px', color: '#fff' }}
+              >
                 Natural Rituals,
                 <br />
-                Personal Care.
+                Simple Access.
               </h1>
               <p style={{ margin: 0, fontSize: 14.5, color: '#dfd7c9', lineHeight: 1.65 }}>
-                Sign in to enjoy faster checkout, track your botanical skincare deliveries, and manage your PureGlow orders in one place.
+                No password or signup form needed. Enter your email to receive a one-time 6-digit code and sign in securely.
               </p>
             </div>
 
             <div className="auth-perks">
               <div className="auth-perk-item">
                 <span className="auth-perk-dot" />
-                <span>Express shipping address pre-fill at checkout</span>
+                <span>Fast one-time email code — no passwords to remember</span>
               </div>
               <div className="auth-perk-item">
                 <span className="auth-perk-dot" />
-                <span>Live order history &amp; delivery tracking</span>
+                <span>Saved delivery address &amp; live order tracking</span>
               </div>
               <div className="auth-perk-item">
                 <span className="auth-perk-dot" />
-                <span>Encrypted authentication &amp; secure online payments</span>
+                <span>Encrypted sessions &amp; secure Razorpay checkout</span>
               </div>
             </div>
           </div>
 
           {/* Auth Form Column */}
           <div className="auth-card">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
               <span className="brand-mark">
-                <Flower2 size={18} />
+                {authView === 'admin' ? <ShieldCheck size={18} /> : <Flower2 size={18} />}
               </span>
               <div>
                 <h2 className="font-serif" style={{ margin: 0, fontSize: 28, lineHeight: 1.1 }}>
-                  {mode === 'signin' ? 'Welcome Back' : 'Create Your Account'}
+                  {authView === 'admin'
+                    ? 'Admin Sign In'
+                    : verificationId
+                    ? 'Enter Login Code'
+                    : 'Sign In with Email'}
                 </h2>
                 <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--pg-muted)' }}>
-                  {mode === 'signin'
-                    ? 'Sign in with your email and password.'
-                    : 'Join PureGlow in seconds for seamless shopping.'}
+                  {authView === 'admin'
+                    ? 'Sign in with your admin email and password.'
+                    : verificationId
+                    ? `Check your inbox (${maskedEmail}) for the 6-digit code.`
+                    : 'We will email you a one-time 6-digit verification code.'}
                 </p>
               </div>
             </div>
 
-            {/* Mode Switcher */}
-            <div className="auth-tabs" role="tablist" aria-label="Account mode">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'signin'}
-                className={`auth-tab ${mode === 'signin' ? 'active' : ''}`}
-                onClick={() => switchMode('signin')}
-              >
-                <Lock size={14} />
-                Sign In
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'register'}
-                className={`auth-tab ${mode === 'register' ? 'active' : ''}`}
-                onClick={() => switchMode('register')}
-              >
-                <UserPlus size={14} />
-                Create Account
-              </button>
-            </div>
-
             {error && <div className="alert-box alert-error">{error}</div>}
+            {notice && <div className="alert-box alert-success">{notice}</div>}
 
-            <form onSubmit={handleSubmit}>
-              {mode === 'register' && (
-                <div className="field-group">
-                  <label htmlFor="auth-name">Full Name *</label>
-                  <div className="input-icon-wrap">
-                    <User size={16} className="input-icon" />
-                    <input
-                      id="auth-name"
-                      type="text"
-                      className="input-control input-with-icon"
-                      placeholder="Sophia Bennett"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                    />
+            {authView === 'otp' ? (
+              !verificationId ? (
+                <form onSubmit={handleSendOtp}>
+                  <div className="field-group">
+                    <label htmlFor="auth-email">Email Address *</label>
+                    <div className="input-icon-wrap">
+                      <Mail size={16} className="input-icon" />
+                      <input
+                        id="auth-email"
+                        type="email"
+                        className="input-control input-with-icon"
+                        placeholder="you@example.com"
+                        autoComplete="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
+                    </div>
                   </div>
-                </div>
-              )}
 
-              <div className="field-group">
-                <label htmlFor="auth-email">Email Address *</label>
-                <div className="input-icon-wrap">
-                  <Mail size={16} className="input-icon" />
-                  <input
-                    id="auth-email"
-                    type="email"
-                    className="input-control input-with-icon"
-                    placeholder="you@example.com"
-                    autoComplete="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              {mode === 'register' && (
-                <div className="field-group">
-                  <label htmlFor="auth-phone">Phone Number (Optional)</label>
-                  <div className="input-icon-wrap">
-                    <Phone size={16} className="input-icon" />
-                    <input
-                      id="auth-phone"
-                      type="tel"
-                      className="input-control input-with-icon"
-                      placeholder="+1 (555) 234-5678"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="field-group">
-                <label htmlFor="auth-password">Password *</label>
-                <div className="input-icon-wrap">
-                  <Lock size={16} className="input-icon" />
-                  <input
-                    id="auth-password"
-                    type={showPassword ? 'text' : 'password'}
-                    className="input-control input-with-icon input-with-right-btn"
-                    placeholder={mode === 'register' ? '8+ chars (Aa1)' : 'Enter your password'}
-                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
                   <button
-                    type="button"
-                    className="input-right-btn"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    type="submit"
+                    className="btn btn-primary"
+                    style={{ width: '100%', marginTop: 6 }}
+                    disabled={submitting}
                   >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    {submitting ? <Loader2 size={16} className="spin" /> : <KeyRound size={16} />}
+                    {submitting ? 'Sending Code...' : 'Send Login Code'}
+                    {!submitting && <ArrowRight size={16} />}
                   </button>
-                </div>
-              </div>
+                </form>
+              ) : (
+                <form onSubmit={handleVerifyOtp}>
+                  <div className="field-group">
+                    <label htmlFor="auth-otp">6-Digit Verification Code *</label>
+                    <input
+                      id="auth-otp"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      required
+                      autoFocus
+                      className="input-control"
+                      placeholder="••••••"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      style={{
+                        textAlign: 'center',
+                        letterSpacing: '0.35em',
+                        fontSize: 22,
+                        fontWeight: 700,
+                        padding: '12px 14px'
+                      }}
+                    />
+                  </div>
 
-              {mode === 'register' && (
+                  {sandboxCode && (
+                    <div
+                      style={{
+                        background: 'var(--pg-cream)',
+                        border: '1px solid var(--pg-border)',
+                        borderRadius: 10,
+                        padding: '10px 12px',
+                        fontSize: 12.5,
+                        color: 'var(--pg-olive-deep)',
+                        marginBottom: 14,
+                        textAlign: 'center'
+                      }}
+                    >
+                      Local sandbox code (add <code>RESEND_API_KEY</code> to send real emails):{' '}
+                      <strong style={{ letterSpacing: '0.12em' }}>{sandboxCode}</strong>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    style={{ width: '100%', marginTop: 4 }}
+                    disabled={submitting || otpCode.length !== 6}
+                  >
+                    {submitting && <Loader2 size={16} className="spin" />}
+                    {submitting ? 'Verifying...' : 'Verify & Sign In'}
+                    {!submitting && <ArrowRight size={16} />}
+                  </button>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      marginTop: 14,
+                      fontSize: 13
+                    }}
+                  >
+                    <button type="button" className="text-link-btn" onClick={resetOtpFlow}>
+                      <ArrowLeft size={13} style={{ display: 'inline', verticalAlign: 'middle' }} /> Change email
+                    </button>
+                    <button
+                      type="button"
+                      className="text-link-btn"
+                      onClick={handleSendOtp}
+                      disabled={submitting || resendCooldown > 0}
+                    >
+                      {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
+                    </button>
+                  </div>
+                </form>
+              )
+            ) : (
+              <form onSubmit={handleAdminLogin}>
                 <div className="field-group">
-                  <label htmlFor="auth-confirm-password">Confirm Password *</label>
+                  <label htmlFor="admin-email">Admin Email *</label>
+                  <div className="input-icon-wrap">
+                    <Mail size={16} className="input-icon" />
+                    <input
+                      id="admin-email"
+                      type="email"
+                      className="input-control input-with-icon"
+                      placeholder="admin@pureglow.com"
+                      autoComplete="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <label htmlFor="admin-password">Password *</label>
                   <div className="input-icon-wrap">
                     <Lock size={16} className="input-icon" />
                     <input
-                      id="auth-confirm-password"
+                      id="admin-password"
                       type={showPassword ? 'text' : 'password'}
-                      className="input-control input-with-icon"
-                      placeholder="Re-enter your password"
-                      autoComplete="new-password"
+                      className="input-control input-with-icon input-with-right-btn"
+                      placeholder="Enter password"
+                      autoComplete="current-password"
                       required
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      value={adminPassword}
+                      onChange={(e) => setAdminPassword(e.target.value)}
                     />
+                    <button
+                      type="button"
+                      className="input-right-btn"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
                   </div>
                 </div>
-              )}
 
-              <button
-                type="submit"
-                className="btn btn-primary"
-                style={{ width: '100%', marginTop: 6 }}
-                disabled={submitting}
-              >
-                {submitting
-                  ? mode === 'signin'
-                    ? 'Signing In...'
-                    : 'Creating Account...'
-                  : mode === 'signin'
-                  ? 'Sign In'
-                  : 'Create Account'}
-                {!submitting && <ArrowRight size={16} />}
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ width: '100%', marginTop: 6 }}
+                  disabled={submitting}
+                >
+                  {submitting && <Loader2 size={16} className="spin" />}
+                  {submitting ? 'Signing In...' : 'Sign In as Admin'}
+                  {!submitting && <ArrowRight size={16} />}
+                </button>
+              </form>
+            )}
 
             <div className="auth-footer-switch">
-              {mode === 'signin' ? (
-                <>
-                  New to PureGlow?{' '}
-                  <button type="button" className="text-link-btn" onClick={() => switchMode('register')}>
-                    Create a customer account
-                  </button>
-                </>
+              {authView === 'otp' ? (
+                <button type="button" className="text-link-btn" onClick={() => switchView('admin')}>
+                  Admin Sign In
+                </button>
               ) : (
-                <>
-                  Already have an account?{' '}
-                  <button type="button" className="text-link-btn" onClick={() => switchMode('signin')}>
-                    Sign in here
-                  </button>
-                </>
+                <button type="button" className="text-link-btn" onClick={() => switchView('otp')}>
+                  ← Back to Customer Email OTP Login
+                </button>
               )}
             </div>
           </div>

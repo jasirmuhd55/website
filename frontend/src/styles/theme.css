@@ -2694,3 +2694,183 @@ img {
     grid-template-columns: 1fr;
   }
 }
+
+/* Contact Page (/contact) */
+.contact-layout {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.contact-info-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.contact-info-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+}
+
+.contact-icon-wrap {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--pg-cream);
+  border: 1px solid var(--pg-border);
+  color: var(--pg-olive-deep);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.contact-info-title {
+  margin: 0 0 3px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--pg-ink);
+}
+
+.contact-info-link {
+  font-size: 14px;
+  color: var(--pg-olive-deep);
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.contact-info-link:hover {
+  text-decoration: underline;
+}
+
+.contact-info-text {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--pg-muted);
+  line-height: 1.5;
+}
+
+.contact-form-card {
+  padding: 28px;
+}
+
+@media (max-width: 900px) {
+  .contact-layout {
+    grid-template-columns: 1fr;
+  }
+  .contact-form-card {
+    padding: 20px;
+  }
+}
+
+/* Navbar Customer Account Dropdown */
+.nav-account-dropdown {
+  position: relative;
+}
+
+.nav-account-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 245px;
+  background: var(--pg-white);
+  border: 1px solid var(--pg-border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 14px 34px rgba(34, 36, 28, 0.14);
+  padding: 8px;
+  z-index: 60;
+}
+
+.nav-dropdown-header {
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--pg-border);
+  margin-bottom: 6px;
+}
+
+.nav-dropdown-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--pg-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav-dropdown-email {
+  font-size: 12px;
+  color: var(--pg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--pg-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.nav-dropdown-item:hover {
+  background: var(--pg-cream);
+  color: var(--pg-olive-deep);
+}
+
+.nav-dropdown-divider {
+  height: 1px;
+  background: var(--pg-border);
+  margin: 6px 4px;
+}
+
+.nav-dropdown-logout {
+  color: var(--pg-danger);
+}
+
+.nav-dropdown-logout:hover {
+  background: #fdf2f1;
+  color: #98352c;
+}
+
+.mobile-nav-account {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--pg-border);
+}
+
+/* Profile & Address Page (/profile) */
+.profile-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.profile-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}

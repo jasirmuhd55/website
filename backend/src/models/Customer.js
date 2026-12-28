@@ -9,6 +9,12 @@ const CustomerModel = {
         name: true,
         email: true,
         phone: true,
+        address_line1: true,
+        address_line2: true,
+        city: true,
+        state: true,
+        postal_code: true,
+        country: true,
         password_hash: true,
         token_version: true
       }
@@ -25,6 +31,43 @@ const CustomerModel = {
         name: true,
         email: true,
         phone: true,
+        address_line1: true,
+        address_line2: true,
+        city: true,
+        state: true,
+        postal_code: true,
+        country: true,
+        token_version: true
+      }
+    });
+  },
+
+  async updateProfile(id, data) {
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId)) return null;
+    return prisma.customer.update({
+      where: { id: numericId },
+      data: {
+        name: data.name,
+        phone: data.phone ?? null,
+        address_line1: data.address_line1 ?? null,
+        address_line2: data.address_line2 ?? null,
+        city: data.city ?? null,
+        state: data.state ?? null,
+        postal_code: data.postal_code ?? null,
+        country: data.country || 'India'
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        address_line1: true,
+        address_line2: true,
+        city: true,
+        state: true,
+        postal_code: true,
+        country: true,
         token_version: true
       }
     });

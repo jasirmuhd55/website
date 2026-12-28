@@ -12,10 +12,16 @@ const loginLimiter = createRateLimiter({
   message: 'Too many login attempts. Please try again in a few minutes.'
 });
 
-const registerLimiter = createRateLimiter({
+const otpSendLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  maxAttempts: 10,
-  message: 'Too many registration attempts. Please try again in a few minutes.'
+  maxAttempts: 8,
+  message: 'Too many login code requests. Please try again in a few minutes.'
+});
+
+const otpVerifyLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxAttempts: 15,
+  message: 'Too many verification attempts. Please request a new code later.'
 });
 
 const refreshLimiter = createRateLimiter({
@@ -24,11 +30,14 @@ const refreshLimiter = createRateLimiter({
   message: 'Too many session refresh requests. Please try again later.'
 });
 
-// POST /api/auth/login — unified sign-in (admin or customer) via HttpOnly cookies
+// POST /api/auth/login — email & password sign-in (Admin & existing password accounts)
 router.post('/login', loginLimiter, validateBody(schemas.login), authController.login);
 
-// POST /api/auth/register — create new customer account
-router.post('/register', registerLimiter, validateBody(schemas.register), authController.register);
+// POST /api/auth/otp/send — send 6-digit login OTP to customer email via Resend
+router.post('/otp/send', otpSendLimiter, validateBody(schemas.otpSend), authController.sendOtp);
+
+// POST /api/auth/otp/verify — verify 6-digit OTP and sign in (auto-creates customer record if new)
+router.post('/otp/verify', otpVerifyLimiter, validateBody(schemas.otpVerify), authController.verifyOtp);
 
 // POST /api/auth/refresh — rotate short-lived access cookie using refresh cookie
 router.post('/refresh', refreshLimiter, authController.refresh);
@@ -38,6 +47,14 @@ router.post('/logout', authController.logout);
 
 // GET /api/auth/me — get current signed-in user
 router.get('/me', requireAuth, authController.getMe);
+
+// PATCH /api/auth/profile — update customer profile & saved delivery address
+router.patch(
+  '/profile',
+  requireAuth,
+  validateBody(schemas.customerProfileUpdate),
+  authController.updateProfile
+);
 
 // GET /api/auth/orders — recent orders matching the signed-in customer
 router.get('/orders', requireAuth, authController.getMyOrders);

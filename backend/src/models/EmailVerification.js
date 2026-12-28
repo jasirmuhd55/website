@@ -63,6 +63,26 @@ const EmailVerificationModel = {
     });
   },
 
+  async consumePendingInTx(tx, verificationId, email) {
+    const numericId = Number(verificationId);
+    if (!Number.isInteger(numericId)) return false;
+
+    const result = await tx.orderEmailVerification.updateMany({
+      where: {
+        id: numericId,
+        email: String(email).trim().toLowerCase(),
+        consumed_at: null,
+        expires_at: { gt: new Date() }
+      },
+      data: {
+        verified_at: new Date(),
+        consumed_at: new Date()
+      }
+    });
+
+    return result.count === 1;
+  },
+
   /**
    * Atomically consumes a verified email token inside a checkout DB transaction
    * so each verification can only be used for one order.

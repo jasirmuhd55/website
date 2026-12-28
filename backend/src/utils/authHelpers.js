@@ -58,6 +58,12 @@ function buildCustomerUser(customer) {
     name: customer.name,
     email: customer.email,
     phone: customer.phone || '',
+    address_line1: customer.address_line1 || '',
+    address_line2: customer.address_line2 || '',
+    city: customer.city || '',
+    state: customer.state || '',
+    postal_code: customer.postal_code || '',
+    country: customer.country || 'India',
     role: 'customer',
     accountType: 'customer'
   };

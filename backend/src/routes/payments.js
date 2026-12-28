@@ -1,5 +1,5 @@
 const express = require('express');
-const { optionalAuth } = require('../middleware/auth');
+const { requireAuth } = require('../middleware/auth');
 const { createRateLimiter } = require('../middleware/rateLimit');
 const { validateBody, schemas } = require('../middleware/validate');
 const paymentController = require('../controllers/paymentController');
@@ -18,11 +18,11 @@ const verifyLimiter = createRateLimiter({
   message: 'Too many payment verification requests. Please wait a few minutes.'
 });
 
-// POST /api/payments/create-order — compute DB total, create Razorpay order & save PENDING order
+// POST /api/payments/create-order — compute DB total, create Razorpay order & save PENDING order (login required)
 router.post(
   '/create-order',
   createOrderLimiter,
-  optionalAuth,
+  requireAuth,
   validateBody(schemas.razorpayOrder),
   paymentController.createOrder
 );

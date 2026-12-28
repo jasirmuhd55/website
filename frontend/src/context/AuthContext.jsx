@@ -46,8 +46,12 @@ export function AuthProvider({ children }) {
     return res;
   };
 
-  const register = async (payload) => {
-    const res = await api.registerCustomer(payload);
+  const sendOtp = async (email) => {
+    return api.sendLoginOtp(email);
+  };
+
+  const verifyOtp = async (payload) => {
+    const res = await api.verifyLoginOtp(payload);
     setUser(res.user);
     return res;
   };
@@ -83,7 +87,8 @@ export function AuthProvider({ children }) {
         isAuthenticated: Boolean(user),
         loading,
         login,
-        register,
+        sendOtp,
+        verifyOtp,
         logout,
         updateSession
       }}

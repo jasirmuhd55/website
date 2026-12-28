@@ -1,13 +1,8 @@
-const crypto = require('crypto');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const { prisma } = require('../config/db');
 const OrderModel = require('../models/Order');
 const PaymentModel = require('../models/Payment');
 const ProductModel = require('../models/Product');
-const EmailVerificationModel = require('../models/EmailVerification');
-const { JWT_SECRET, normalizeEmail } = require('../utils/authHelpers');
-const { maskEmail, sendCheckoutOtp } = require('../utils/emailService');
+const { normalizeEmail } = require('../utils/authHelpers');
 const { sendAdminOrderWhatsApp } = require('../utils/whatsappService');
 const { logServerError } = require('../utils/safeLogger');
 const {
@@ -25,10 +20,6 @@ const {
   generateTransactionId,
   computeShipping
 } = require('../utils/helpers');
-
-const OTP_TTL_MS = 10 * 60 * 1000;
-const VERIFIED_TOKEN_TTL_MS = 20 * 60 * 1000;
-const MAX_OTP_ATTEMPTS = 5;
 
 function createHttpError(statusCode, message) {
   const err = new Error(message);
@@ -82,37 +73,6 @@ function validatePaymentDetails(payment) {
   }
 
   return null;
-}
-
-function verifyCheckoutEmailJwt(verificationToken, cleanEmail) {
-  if (!verificationToken) {
-    throw createHttpError(
-      400,
-      'Please verify your email address with a verification code before placing your order.'
-    );
-  }
-
-  let decodedVerification;
-  try {
-    decodedVerification = jwt.verify(String(verificationToken), JWT_SECRET);
-  } catch {
-    throw createHttpError(
-      403,
-      'Email verification expired or invalid. Please request a new verification code.'
-    );
-  }
-
-  if (
-    decodedVerification.purpose !== 'checkout_email' ||
-    decodedVerification.email !== cleanEmail
-  ) {
-    throw createHttpError(
-      403,
-      'Email verification does not match this checkout email. Please verify again.'
-    );
-  }
-
-  return decodedVerification;
 }
 
 function mergeCartItems(items) {
@@ -241,91 +201,6 @@ const orderController = {
     }
   },
 
-  async sendEmailVerification(req, res) {
-    try {
-      const cleanEmail = normalizeEmail(req.body.email);
-
-      const code = String(crypto.randomInt(100000, 1000000));
-      const otpHash = await bcrypt.hash(code, 10);
-      const expiresAt = new Date(Date.now() + OTP_TTL_MS);
-
-      await EmailVerificationModel.invalidatePendingForEmail(cleanEmail);
-      const record = await EmailVerificationModel.create({
-        email: cleanEmail,
-        otpHash,
-        expiresAt
-      });
-
-      const delivery = await sendCheckoutOtp(cleanEmail, code);
-
-      return res.json({
-        verificationId: record.id,
-        maskedEmail: maskEmail(cleanEmail),
-        expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
-        deliveryMode: delivery.deliveryMode,
-        ...(process.env.NODE_ENV !== 'production' && delivery.sandboxCode
-          ? { sandboxCode: delivery.sandboxCode }
-          : {})
-      });
-    } catch (err) {
-      logServerError('Send checkout verification error:', err);
-      return res.status(500).json({ error: 'Failed to send verification code.' });
-    }
-  },
-
-  async verifyEmailCode(req, res) {
-    try {
-      const { verificationId, email, code } = req.body;
-      const cleanEmail = normalizeEmail(email);
-      const cleanCode = String(code).trim();
-
-      const record = await EmailVerificationModel.findLatestByIdAndEmail(verificationId, cleanEmail);
-      if (!record || record.consumed_at) {
-        return res.status(400).json({ error: 'Verification session not found or already used. Please request a new code.' });
-      }
-
-      if (new Date(record.expires_at) <= new Date()) {
-        return res.status(400).json({ error: 'Verification code has expired. Please request a new code.' });
-      }
-
-      if (record.attempts >= MAX_OTP_ATTEMPTS) {
-        return res.status(429).json({ error: 'Too many incorrect attempts. Please request a new verification code.' });
-      }
-
-      const valid = await bcrypt.compare(cleanCode, record.otp_hash);
-      if (!valid) {
-        await EmailVerificationModel.incrementAttempts(record.id);
-        const remaining = Math.max(0, MAX_OTP_ATTEMPTS - (record.attempts + 1));
-        return res.status(400).json({
-          error:
-            remaining > 0
-              ? `Incorrect verification code. ${remaining} attempt(s) remaining.`
-              : 'Incorrect verification code. Please request a new code.'
-        });
-      }
-
-      await EmailVerificationModel.markVerified(
-        record.id,
-        new Date(Date.now() + VERIFIED_TOKEN_TTL_MS)
-      );
-
-      const verificationToken = jwt.sign(
-        { verificationId: record.id, email: cleanEmail, purpose: 'checkout_email' },
-        JWT_SECRET,
-        { expiresIn: '20m' }
-      );
-
-      return res.json({
-        verified: true,
-        email: cleanEmail,
-        verificationToken
-      });
-    } catch (err) {
-      logServerError('Verify checkout email error:', err);
-      return res.status(500).json({ error: 'Failed to verify email code.' });
-    }
-  },
-
   async getPaymentConfig(_req, res) {
     const { keyId } = getRazorpayCredentials();
     const configured = isRazorpayConfigured();
@@ -344,26 +219,10 @@ const orderController = {
       });
     }
 
-    const { items, shipping, verificationToken } = req.body;
-    const cleanEmail = normalizeEmail(shipping.customer_email);
+    const { items, shipping } = req.body;
+    const cleanEmail = normalizeEmail(req.user?.email || shipping.customer_email);
 
     try {
-      const decodedVerification = verifyCheckoutEmailJwt(verificationToken, cleanEmail);
-      const verificationRecord = await EmailVerificationModel.findLatestByIdAndEmail(
-        decodedVerification.verificationId,
-        cleanEmail
-      );
-      if (
-        !verificationRecord ||
-        !verificationRecord.verified_at ||
-        verificationRecord.consumed_at ||
-        new Date(verificationRecord.expires_at) <= new Date()
-      ) {
-        return res.status(403).json({
-          error: 'Email verification expired or was already used. Please verify your email again.'
-        });
-      }
-
       const pricing = await computeOrderPricing(prisma, items, { deductStock: false });
       const { keyId } = getRazorpayCredentials();
       const rpOrder = await createRazorpayOrder({
@@ -396,20 +255,13 @@ const orderController = {
   },
 
   async checkout(req, res) {
-    const { items, shipping, payment, verificationToken } = req.body;
+    const { items, shipping, payment } = req.body;
     const paymentError = validatePaymentDetails(payment);
     if (paymentError) {
       return res.status(400).json({ error: paymentError });
     }
 
-    const cleanEmail = normalizeEmail(shipping.customer_email);
-
-    let decodedVerification;
-    try {
-      decodedVerification = verifyCheckoutEmailJwt(verificationToken, cleanEmail);
-    } catch (err) {
-      return res.status(err.statusCode || 403).json({ error: err.message });
-    }
+    const cleanEmail = normalizeEmail(req.user?.email || shipping.customer_email);
 
     let verifiedRazorpayPayment = null;
     if (payment.method === 'razorpay') {
@@ -451,18 +303,6 @@ const orderController = {
 
     try {
       const orderId = await prisma.$transaction(async (tx) => {
-        const consumed = await EmailVerificationModel.consumeInTx(
-          tx,
-          decodedVerification.verificationId,
-          cleanEmail
-        );
-        if (!consumed) {
-          throw createHttpError(
-            403,
-            'Email verification expired or was already used for an order. Please verify your email again.'
-          );
-        }
-
         const {
           orderLines,
           subtotal,
