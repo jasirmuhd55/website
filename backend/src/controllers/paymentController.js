@@ -281,10 +281,12 @@ const paymentController = {
         }
       });
     } catch (err) {
-      if (err.statusCode) {
-        return res.status(err.statusCode).json({ error: err.message });
-      }
       logServerError('Create payment order error:', err);
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({
+          error: err.message || 'Unable to initialize Razorpay payment.'
+        });
+      }
       return res.status(500).json({ error: 'Unable to initialize Razorpay payment.' });
     }
   },

@@ -27,6 +27,44 @@ async function refreshAccessCookie() {
   return refreshInFlight;
 }
 
+const TECHNICAL_ERROR_RE =
+  /(prisma|mysql|sequelize|sql|econnrefused|econnreset|etimedout|enotfound|typeerror|referenceerror|syntaxerror|stack|node_modules|cannot read properties|undefined is not|query_engine|internal server|request failed \(\d+\))/i;
+
+class ApiError extends Error {
+  constructor(message, status = 0, code = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function getFriendlyStatusMessage(status) {
+  if (status === 400) return 'Please check your details and try again.';
+  if (status === 401) return 'Please sign in to continue.';
+  if (status === 403) return "You don't have permission to perform this action.";
+  if (status === 404) return "We couldn't find what you were looking for.";
+  if (status === 409) return 'This item was just updated. Please refresh and try again.';
+  if (status === 429) return 'Too many attempts. Please wait a moment and try again.';
+  if (status === 502 || status === 503 || status === 504) {
+    return 'Service is temporarily unavailable. Please try again shortly.';
+  }
+  if (status >= 500) {
+    return 'Something went wrong on our end. Please try again in a moment.';
+  }
+  return 'Unable to complete your request. Please try again.';
+}
+
+function sanitizeClientMessage(rawMessage, status) {
+  const clean = typeof rawMessage === 'string' ? rawMessage.trim() : '';
+  if (!clean) return getFriendlyStatusMessage(status);
+  // Never surface raw server/DB/stack messages to end users on 5xx or if technical
+  if (status >= 500 || TECHNICAL_ERROR_RE.test(clean)) {
+    return getFriendlyStatusMessage(status);
+  }
+  return clean;
+}
+
 async function request(path, options = {}, _retried = false) {
   const isFormData = options.body instanceof FormData;
 
@@ -35,11 +73,23 @@ async function request(path, options = {}, _retried = false) {
     ...(options.headers || {})
   };
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    credentials: 'include',
-    headers
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      credentials: 'include',
+      headers
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiError(
+      'Unable to connect right now. Please check your connection and try again.',
+      0,
+      'NETWORK_ERROR'
+    );
+  }
 
   if (res.status === 401 && !_retried && !SKIP_REFRESH_PATHS.has(path)) {
     const refreshed = await refreshAccessCookie();
@@ -48,9 +98,13 @@ async function request(path, options = {}, _retried = false) {
     }
   }
 
-  const data = await res.json().catch(() => ({}));
+  const contentType = res.headers.get('content-type') || '';
+  const data = contentType.includes('application/json')
+    ? await res.json().catch(() => ({}))
+    : {};
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const message = sanitizeClientMessage(data.error || data.message, res.status);
+    throw new ApiError(message, res.status, data.code || null);
   }
   return data;
 }

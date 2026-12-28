@@ -22,7 +22,7 @@ function detectCardBrand(cardNumberDigits) {
 
 function generateOrderNumber() {
   const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const randPart = crypto.randomBytes(2).toString('hex').toUpperCase();
+  const randPart = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `PG-${datePart}-${randPart}`;
 }
 

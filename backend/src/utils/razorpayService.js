@@ -66,8 +66,20 @@ function safeCompareHex(expectedHex, receivedHex) {
   return crypto.timingSafeEqual(expectedBuf, receivedBuf);
 }
 
+function isTransientNetworkError(err) {
+  const code = String(err?.code || err?.cause?.code || '');
+  return (
+    code === 'ECONNRESET' ||
+    code === 'ETIMEDOUT' ||
+    code === 'EAI_AGAIN' ||
+    code === 'EPIPE' ||
+    code === 'UND_ERR_SOCKET'
+  );
+}
+
 /**
  * Create a Razorpay order via the official SDK for the server-computed INR total.
+ * Retries once on transient socket/network resets so the first click succeeds reliably.
  */
 async function createRazorpayOrder({ amountInRupees, receipt, notes = {} }) {
   const amountInPaise = Math.round(Number(amountInRupees) * 100);
@@ -78,21 +90,32 @@ async function createRazorpayOrder({ amountInRupees, receipt, notes = {} }) {
   }
 
   const client = getRazorpayClient();
-  try {
-    const order = await client.orders.create({
-      amount: amountInPaise,
-      currency: 'INR',
-      receipt: String(receipt || `pg_${Date.now()}`).slice(0, 40),
-      notes
-    });
+  const payload = {
+    amount: amountInPaise,
+    currency: 'INR',
+    receipt: String(receipt || `pg_${Date.now()}`).slice(0, 40),
+    notes
+  };
 
-    return {
-      ...order,
-      amountInPaise: Number(order.amount ?? amountInPaise)
-    };
-  } catch (err) {
-    throw extractRazorpayError(err, 'Failed to create Razorpay order.');
+  let lastErr;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const order = await client.orders.create(payload);
+      return {
+        ...order,
+        amountInPaise: Number(order.amount ?? amountInPaise)
+      };
+    } catch (err) {
+      lastErr = err;
+      if (attempt === 0 && isTransientNetworkError(err)) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        continue;
+      }
+      break;
+    }
   }
+
+  throw extractRazorpayError(lastErr, 'Failed to create Razorpay order.');
 }
 
 /**

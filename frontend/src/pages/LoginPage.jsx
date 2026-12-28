@@ -1,18 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Eye,
-  EyeOff,
-  Flower2,
-  KeyRound,
-  Loader2,
-  Lock,
-  Mail,
-  ShieldCheck,
-  Sparkles
-} from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginPage() {
@@ -49,6 +37,8 @@ export default function LoginPage() {
   if (!authLoading && user) {
     return <Navigate to={isAdmin ? '/admin' : redirectTarget} replace />;
   }
+
+  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
   const resetOtpFlow = () => {
     setVerificationId(null);
@@ -92,7 +82,7 @@ export default function LoginPage() {
       setNotice(
         res.deliveryMode === 'sandbox'
           ? `Sandbox mode: preview code generated for ${res.maskedEmail || cleanEmail}.`
-          : `We sent a 6-digit login code to ${res.maskedEmail || cleanEmail}.`
+          : `An OTP has been sent to ${res.maskedEmail || cleanEmail}.`
       );
     } catch (err) {
       setError(err.message);
@@ -107,7 +97,7 @@ export default function LoginPage() {
 
     const cleanCode = otpCode.trim();
     if (!/^\d{6}$/.test(cleanCode)) {
-      setError('Please enter the 6-digit code sent to your email.');
+      setError('Please enter the 6-digit OTP sent to your email.');
       return;
     }
 
@@ -149,250 +139,168 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="section-block">
-      <div className="container" style={{ maxWidth: 960 }}>
-        <div className="auth-shell">
-          {/* Brand Editorial Column */}
-          <div className="auth-aside">
-            <div>
-              <div className="auth-badge">
-                <Sparkles size={14} /> Passwordless Sign-In
+    <main className="minimal-auth-page">
+      <div className="minimal-auth-box">
+        <h1 className="minimal-auth-title">
+          {authView === 'admin' ? 'Admin Login' : 'Login'}
+        </h1>
+        <div className="minimal-auth-rule" />
+
+        {error && <div className="minimal-auth-alert error">{error}</div>}
+        {notice && <div className="minimal-auth-alert success">{notice}</div>}
+
+        {authView === 'otp' ? (
+          !verificationId ? (
+            <form onSubmit={handleSendOtp} className="minimal-auth-form">
+              <div className="minimal-auth-field">
+                <label htmlFor="auth-email">
+                  EMAIL <span className="minimal-auth-req">*</span>
+                </label>
+                <input
+                  id="auth-email"
+                  type="email"
+                  className="minimal-auth-input"
+                  placeholder="Enter your email address"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
               </div>
-              <h1
-                className="font-serif"
-                style={{ fontSize: 42, lineHeight: 1.08, margin: '14px 0 12px', color: '#fff' }}
+
+              <button
+                type="submit"
+                className="minimal-auth-btn"
+                disabled={submitting || !isEmailValid}
               >
-                Natural Rituals,
-                <br />
-                Simple Access.
-              </h1>
-              <p style={{ margin: 0, fontSize: 14.5, color: '#dfd7c9', lineHeight: 1.65 }}>
-                No password or signup form needed. Enter your email to receive a one-time 6-digit code and sign in securely.
+                {submitting && <Loader2 size={15} className="spin" />}
+                {submitting ? 'SENDING OTP...' : 'GET OTP'}
+              </button>
+
+              <p className="minimal-auth-hint">
+                An OTP will be sent to your email address for verification
               </p>
-            </div>
-
-            <div className="auth-perks">
-              <div className="auth-perk-item">
-                <span className="auth-perk-dot" />
-                <span>Fast one-time email code — no passwords to remember</span>
+            </form>
+          ) : (
+            <form onSubmit={handleVerifyOtp} className="minimal-auth-form">
+              <div className="minimal-auth-field">
+                <label htmlFor="auth-otp">
+                  OTP CODE <span className="minimal-auth-req">*</span>
+                </label>
+                <input
+                  id="auth-otp"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  autoFocus
+                  className="minimal-auth-input minimal-auth-otp-input"
+                  placeholder="000000"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                />
               </div>
-              <div className="auth-perk-item">
-                <span className="auth-perk-dot" />
-                <span>Saved delivery address &amp; live order tracking</span>
-              </div>
-              <div className="auth-perk-item">
-                <span className="auth-perk-dot" />
-                <span>Encrypted sessions &amp; secure Razorpay checkout</span>
-              </div>
-            </div>
-          </div>
 
-          {/* Auth Form Column */}
-          <div className="auth-card">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
-              <span className="brand-mark">
-                {authView === 'admin' ? <ShieldCheck size={18} /> : <Flower2 size={18} />}
-              </span>
-              <div>
-                <h2 className="font-serif" style={{ margin: 0, fontSize: 28, lineHeight: 1.1 }}>
-                  {authView === 'admin'
-                    ? 'Admin Sign In'
-                    : verificationId
-                    ? 'Enter Login Code'
-                    : 'Sign In with Email'}
-                </h2>
-                <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--pg-muted)' }}>
-                  {authView === 'admin'
-                    ? 'Sign in with your admin email and password.'
-                    : verificationId
-                    ? `Check your inbox (${maskedEmail}) for the 6-digit code.`
-                    : 'We will email you a one-time 6-digit verification code.'}
-                </p>
-              </div>
-            </div>
-
-            {error && <div className="alert-box alert-error">{error}</div>}
-            {notice && <div className="alert-box alert-success">{notice}</div>}
-
-            {authView === 'otp' ? (
-              !verificationId ? (
-                <form onSubmit={handleSendOtp}>
-                  <div className="field-group">
-                    <label htmlFor="auth-email">Email Address *</label>
-                    <div className="input-icon-wrap">
-                      <Mail size={16} className="input-icon" />
-                      <input
-                        id="auth-email"
-                        type="email"
-                        className="input-control input-with-icon"
-                        placeholder="you@example.com"
-                        autoComplete="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    style={{ width: '100%', marginTop: 6 }}
-                    disabled={submitting}
-                  >
-                    {submitting ? <Loader2 size={16} className="spin" /> : <KeyRound size={16} />}
-                    {submitting ? 'Sending Code...' : 'Send Login Code'}
-                    {!submitting && <ArrowRight size={16} />}
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleVerifyOtp}>
-                  <div className="field-group">
-                    <label htmlFor="auth-otp">6-Digit Verification Code *</label>
-                    <input
-                      id="auth-otp"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      maxLength={6}
-                      required
-                      autoFocus
-                      className="input-control"
-                      placeholder="••••••"
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      style={{
-                        textAlign: 'center',
-                        letterSpacing: '0.35em',
-                        fontSize: 22,
-                        fontWeight: 700,
-                        padding: '12px 14px'
-                      }}
-                    />
-                  </div>
-
-                  {sandboxCode && (
-                    <div
-                      style={{
-                        background: 'var(--pg-cream)',
-                        border: '1px solid var(--pg-border)',
-                        borderRadius: 10,
-                        padding: '10px 12px',
-                        fontSize: 12.5,
-                        color: 'var(--pg-olive-deep)',
-                        marginBottom: 14,
-                        textAlign: 'center'
-                      }}
-                    >
-                      Local sandbox code (add <code>RESEND_API_KEY</code> to send real emails):{' '}
-                      <strong style={{ letterSpacing: '0.12em' }}>{sandboxCode}</strong>
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    style={{ width: '100%', marginTop: 4 }}
-                    disabled={submitting || otpCode.length !== 6}
-                  >
-                    {submitting && <Loader2 size={16} className="spin" />}
-                    {submitting ? 'Verifying...' : 'Verify & Sign In'}
-                    {!submitting && <ArrowRight size={16} />}
-                  </button>
-
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                      marginTop: 14,
-                      fontSize: 13
-                    }}
-                  >
-                    <button type="button" className="text-link-btn" onClick={resetOtpFlow}>
-                      <ArrowLeft size={13} style={{ display: 'inline', verticalAlign: 'middle' }} /> Change email
-                    </button>
-                    <button
-                      type="button"
-                      className="text-link-btn"
-                      onClick={handleSendOtp}
-                      disabled={submitting || resendCooldown > 0}
-                    >
-                      {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
-                    </button>
-                  </div>
-                </form>
-              )
-            ) : (
-              <form onSubmit={handleAdminLogin}>
-                <div className="field-group">
-                  <label htmlFor="admin-email">Admin Email *</label>
-                  <div className="input-icon-wrap">
-                    <Mail size={16} className="input-icon" />
-                    <input
-                      id="admin-email"
-                      type="email"
-                      className="input-control input-with-icon"
-                      placeholder="admin@pureglow.com"
-                      autoComplete="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
-                  </div>
+              {sandboxCode && (
+                <div className="minimal-auth-sandbox">
+                  Local sandbox code: <strong>{sandboxCode}</strong>
                 </div>
-
-                <div className="field-group">
-                  <label htmlFor="admin-password">Password *</label>
-                  <div className="input-icon-wrap">
-                    <Lock size={16} className="input-icon" />
-                    <input
-                      id="admin-password"
-                      type={showPassword ? 'text' : 'password'}
-                      className="input-control input-with-icon input-with-right-btn"
-                      placeholder="Enter password"
-                      autoComplete="current-password"
-                      required
-                      value={adminPassword}
-                      onChange={(e) => setAdminPassword(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="input-right-btn"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    >
-                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                    </button>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  style={{ width: '100%', marginTop: 6 }}
-                  disabled={submitting}
-                >
-                  {submitting && <Loader2 size={16} className="spin" />}
-                  {submitting ? 'Signing In...' : 'Sign In as Admin'}
-                  {!submitting && <ArrowRight size={16} />}
-                </button>
-              </form>
-            )}
-
-            <div className="auth-footer-switch">
-              {authView === 'otp' ? (
-                <button type="button" className="text-link-btn" onClick={() => switchView('admin')}>
-                  Admin Sign In
-                </button>
-              ) : (
-                <button type="button" className="text-link-btn" onClick={() => switchView('otp')}>
-                  ← Back to Customer Email OTP Login
-                </button>
               )}
+
+              <button
+                type="submit"
+                className="minimal-auth-btn"
+                disabled={submitting || otpCode.length !== 6}
+              >
+                {submitting && <Loader2 size={15} className="spin" />}
+                {submitting ? 'VERIFYING...' : 'VERIFY & LOGIN'}
+              </button>
+
+              <div className="minimal-auth-links">
+                <button type="button" className="text-link-btn" onClick={resetOtpFlow}>
+                  Change email
+                </button>
+                <button
+                  type="button"
+                  className="text-link-btn"
+                  onClick={handleSendOtp}
+                  disabled={submitting || resendCooldown > 0}
+                >
+                  {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend OTP'}
+                </button>
+              </div>
+
+              <p className="minimal-auth-hint">
+                Enter the 6-digit OTP sent to {maskedEmail}
+              </p>
+            </form>
+          )
+        ) : (
+          <form onSubmit={handleAdminLogin} className="minimal-auth-form">
+            <div className="minimal-auth-field">
+              <label htmlFor="admin-email">
+                EMAIL <span className="minimal-auth-req">*</span>
+              </label>
+              <input
+                id="admin-email"
+                type="email"
+                className="minimal-auth-input"
+                placeholder="admin@example.com"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
-          </div>
+
+            <div className="minimal-auth-field">
+              <label htmlFor="admin-password">
+                PASSWORD <span className="minimal-auth-req">*</span>
+              </label>
+              <div className="minimal-auth-pw-wrap">
+                <input
+                  id="admin-password"
+                  type={showPassword ? 'text' : 'password'}
+                  className="minimal-auth-input"
+                  placeholder="Enter password"
+                  autoComplete="current-password"
+                  required
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="input-right-btn"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="minimal-auth-btn"
+              disabled={submitting || !isEmailValid || !adminPassword}
+            >
+              {submitting && <Loader2 size={15} className="spin" />}
+              {submitting ? 'SIGNING IN...' : 'LOGIN'}
+            </button>
+          </form>
+        )}
+
+        <div className="minimal-auth-footer">
+          {authView === 'otp' ? (
+            <button type="button" className="text-link-btn" onClick={() => switchView('admin')}>
+              Admin Login
+            </button>
+          ) : (
+            <button type="button" className="text-link-btn" onClick={() => switchView('otp')}>
+              Back to Email OTP Login
+            </button>
+          )}
         </div>
       </div>
     </main>

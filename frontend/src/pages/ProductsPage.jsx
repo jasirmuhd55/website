@@ -1,29 +1,58 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { Heart, Loader2, Search, SlidersHorizontal, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  List,
+  Loader2,
+  Search,
+  SlidersHorizontal,
+  X
+} from 'lucide-react';
 import { api } from '../api/client';
 import { useCart } from '../context/CartContext';
 import ProductCard from '../components/ProductCard';
-import ProductModal from '../components/ProductModal';
 
-const PRICE_PRESETS = [
-  { id: 'all', label: 'All Prices', min: '', max: '' },
-  { id: 'under-20', label: 'Under ₹20', min: '', max: '20' },
-  { id: '20-35', label: '₹20 – ₹35', min: '20', max: '35' },
-  { id: '35-50', label: '₹35 – ₹50', min: '35', max: '50' },
-  { id: 'over-50', label: '₹50+', min: '50', max: '' }
-];
+const PRODUCTS_PER_PAGE = 8;
+
+function getPageNumbers(current, total) {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  if (start > 2) pages.push('...');
+  for (let i = start; i <= end; i += 1) {
+    pages.push(i);
+  }
+  if (end < total - 1) pages.push('...');
+  pages.push(total);
+  return pages;
+}
 
 export default function ProductsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const searchInputRef = useRef(null);
   const { wishlist } = useCart();
 
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
+  const [serverPagination, setServerPagination] = useState({
+    page: 1,
+    limit: PRODUCTS_PER_PAGE,
+    total: 0,
+    totalPages: 1,
+    hasPrev: false,
+    hasNext: false
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [selectedProduct, setSelectedProduct] = useState(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [viewMode, setViewMode] = useState('grid');
 
   const selectedCategory = searchParams.get('category') || 'all';
   const minPriceParam = searchParams.get('minPrice') || '';
@@ -31,15 +60,24 @@ export default function ProductsPage() {
   const searchParam = searchParams.get('search') || '';
   const sortBy = searchParams.get('sort') || 'featured';
   const wishlistOnly = searchParams.get('wishlist') === '1';
+  const rawPage = parseInt(searchParams.get('page') || '1', 10);
+  const currentPage = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
 
   const [searchInput, setSearchInput] = useState(searchParam);
   const [minInput, setMinInput] = useState(minPriceParam);
   const [maxInput, setMaxInput] = useState(maxPriceParam);
 
-  // Sync local inputs when URL params change externally (e.g. navbar search / reset)
   useEffect(() => {
     setSearchInput(searchParam);
   }, [searchParam]);
+
+  // Focus the search input when navigated from the navbar search button
+  useEffect(() => {
+    if (location.state?.focusSearch && searchInputRef.current) {
+      searchInputRef.current.focus();
+      searchInputRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [location.state?.focusSearch]);
 
   useEffect(() => {
     setMinInput(minPriceParam);
@@ -48,17 +86,36 @@ export default function ProductsPage() {
 
   const updateFilters = (updates) => {
     const next = new URLSearchParams(searchParams);
+    const isPageOnlyChange = Object.keys(updates).length === 1 && 'page' in updates;
+
     Object.entries(updates).forEach(([key, value]) => {
-      if (value === undefined || value === null || value === '' || (key === 'category' && value === 'all') || (key === 'sort' && value === 'featured') || (key === 'wishlist' && !value)) {
+      if (
+        value === undefined ||
+        value === null ||
+        value === '' ||
+        (key === 'category' && value === 'all') ||
+        (key === 'sort' && value === 'featured') ||
+        (key === 'wishlist' && !value) ||
+        (key === 'page' && Number(value) <= 1)
+      ) {
         next.delete(key);
       } else {
         next.set(key, String(value));
       }
     });
-    setSearchParams(next, { replace: true });
+
+    if (!isPageOnlyChange && !('page' in updates)) {
+      next.delete('page');
+    }
+
+    setSearchParams(next, { replace: !isPageOnlyChange });
   };
 
-  // Debounce search text into URL query params
+  const goToPage = (nextPage) => {
+    updateFilters({ page: nextPage });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   useEffect(() => {
     const timer = setTimeout(() => {
       const trimmed = searchInput.trim();
@@ -69,7 +126,7 @@ export default function ProductsPage() {
     return () => clearTimeout(timer);
   }, [searchInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load dynamic categories from database
+  // Load dynamic categories with real product_count from Prisma
   useEffect(() => {
     api
       .getCategories()
@@ -77,26 +134,43 @@ export default function ProductsPage() {
       .catch(() => {});
   }, []);
 
-  // Load filtered products dynamically from backend (Prisma)
+  // Load filtered & paginated products dynamically from Prisma
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError('');
 
+    const params = {
+      category: selectedCategory,
+      search: searchParam,
+      minPrice: minPriceParam,
+      maxPrice: maxPriceParam,
+      sort: sortBy
+    };
+
+    if (!wishlistOnly) {
+      params.page = currentPage;
+      params.limit = PRODUCTS_PER_PAGE;
+    }
+
     api
-      .getProducts(
-        {
-          category: selectedCategory,
-          search: searchParam,
-          minPrice: minPriceParam,
-          maxPrice: maxPriceParam,
-          sort: sortBy
-        },
-        { signal: controller.signal }
-      )
+      .getProducts(params, { signal: controller.signal })
       .then((res) => {
         if (controller.signal.aborted) return;
-        setProducts(res.products || []);
+        const list = res.products || [];
+        setProducts(list);
+        if (res.pagination) {
+          setServerPagination(res.pagination);
+        } else {
+          setServerPagination({
+            page: 1,
+            limit: PRODUCTS_PER_PAGE,
+            total: list.length,
+            totalPages: Math.max(1, Math.ceil(list.length / PRODUCTS_PER_PAGE)),
+            hasPrev: false,
+            hasNext: list.length > PRODUCTS_PER_PAGE
+          });
+        }
         setError('');
       })
       .catch((err) => {
@@ -108,12 +182,41 @@ export default function ProductsPage() {
       });
 
     return () => controller.abort();
-  }, [selectedCategory, searchParam, minPriceParam, maxPriceParam, sortBy]);
+  }, [selectedCategory, searchParam, minPriceParam, maxPriceParam, sortBy, currentPage, wishlistOnly]);
 
-  const displayedProducts = useMemo(() => {
-    if (!wishlistOnly) return products;
-    return products.filter((p) => wishlist.includes(p.id));
-  }, [products, wishlistOnly, wishlist]);
+  const { displayedProducts, pagination } = useMemo(() => {
+    if (!wishlistOnly) {
+      return {
+        displayedProducts: products,
+        pagination: serverPagination
+      };
+    }
+
+    const filtered = products.filter((p) => wishlist.includes(p.id));
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / PRODUCTS_PER_PAGE));
+    const safePage = Math.min(currentPage, totalPages);
+    const startIdx = (safePage - 1) * PRODUCTS_PER_PAGE;
+    return {
+      displayedProducts: filtered.slice(startIdx, startIdx + PRODUCTS_PER_PAGE),
+      pagination: {
+        page: safePage,
+        limit: PRODUCTS_PER_PAGE,
+        total,
+        totalPages,
+        hasPrev: safePage > 1,
+        hasNext: safePage < totalPages
+      }
+    };
+  }, [products, wishlistOnly, wishlist, serverPagination, currentPage]);
+
+  const showingFrom = pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.limit + 1;
+  const showingTo = Math.min(pagination.total, showingFrom + displayedProducts.length - 1);
+
+  const totalCatalogCount = useMemo(
+    () => categories.reduce((sum, c) => sum + (Number(c.product_count) || 0), 0),
+    [categories]
+  );
 
   const activeCategoryObj = useMemo(
     () => categories.find((c) => c.slug === selectedCategory) || null,
@@ -135,7 +238,10 @@ export default function ProductsPage() {
     const minNum = minClean === '' ? null : Number(minClean);
     const maxNum = maxClean === '' ? null : Number(maxClean);
 
-    if ((minNum !== null && (Number.isNaN(minNum) || minNum < 0)) || (maxNum !== null && (Number.isNaN(maxNum) || maxNum < 0))) {
+    if (
+      (minNum !== null && (Number.isNaN(minNum) || minNum < 0)) ||
+      (maxNum !== null && (Number.isNaN(maxNum) || maxNum < 0))
+    ) {
       return;
     }
     if (minNum !== null && maxNum !== null && minNum > maxNum) {
@@ -152,9 +258,6 @@ export default function ProductsPage() {
     setSearchParams({}, { replace: true });
   };
 
-  const isPresetActive = (preset) =>
-    minPriceParam === preset.min && maxPriceParam === preset.max;
-
   const priceChipLabel = () => {
     if (minPriceParam && maxPriceParam) return `₹${minPriceParam} – ₹${maxPriceParam}`;
     if (minPriceParam) return `From ₹${minPriceParam}`;
@@ -163,34 +266,8 @@ export default function ProductsPage() {
   };
 
   return (
-    <main className="section-block" style={{ paddingTop: 34 }}>
+    <main className="ed-products-page">
       <div className="container">
-        {/* Page Heading */}
-        <div className="products-page-header">
-          <div>
-            <div style={{ fontSize: 13, color: 'var(--pg-sage)', marginBottom: 6 }}>
-              <Link to="/">Home</Link> / <span>Products</span>
-            </div>
-            <h1 className="font-serif" style={{ fontSize: 40, margin: 0, lineHeight: 1.1 }}>
-              {wishlistOnly
-                ? 'Saved Wishlist'
-                : activeCategoryObj
-                ? activeCategoryObj.name
-                : 'All Products'}
-            </h1>
-            <p style={{ color: 'var(--pg-muted)', margin: '6px 0 0', fontSize: 14.5 }}>
-              {activeCategoryObj?.description ||
-                'Explore our botanical skincare & beauty collection filtered by category and price.'}
-            </p>
-          </div>
-
-          <div style={{ fontSize: 13.5, color: 'var(--pg-muted)', fontWeight: 600 }}>
-            {loading
-              ? 'Loading...'
-              : `${displayedProducts.length} product${displayedProducts.length === 1 ? '' : 's'}`}
-          </div>
-        </div>
-
         {/* Mobile Filter Toggle */}
         <div className="mobile-filter-bar">
           <button
@@ -199,78 +276,68 @@ export default function ProductsPage() {
             onClick={() => setMobileFiltersOpen((prev) => !prev)}
           >
             <SlidersHorizontal size={15} />
-            {mobileFiltersOpen ? 'Hide Filters' : 'Filters (Category & Price)'}
+            {mobileFiltersOpen ? 'Hide Filters' : 'Filter By'}
           </button>
           {hasActiveFilters && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={handleClearAll}>
-              Clear All
+            <button type="button" className="filter-reset-link" onClick={handleClearAll}>
+              Clear all
             </button>
           )}
         </div>
 
-        <div className="products-layout">
-          {/* Left Filter Sidebar */}
-          <aside className={`filters-sidebar panel-card ${mobileFiltersOpen ? 'open' : ''}`}>
-            <div className="filters-sidebar-head">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <SlidersHorizontal size={17} color="var(--pg-olive-deep)" />
-                <h2 className="font-serif" style={{ margin: 0, fontSize: 22 }}>
-                  Filters
-                </h2>
-              </div>
+        <div className="ed-products-layout">
+          {/* Left Minimalist Filter Sidebar */}
+          <aside className={`ed-sidebar ${mobileFiltersOpen ? 'open' : ''}`}>
+            <div className="ed-sidebar-head">
+              <span className="ed-sidebar-heading">FILTER BY</span>
               {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={handleClearAll}
-                  className="filter-reset-link"
-                >
-                  Clear all
+                <button type="button" className="filter-reset-link" onClick={handleClearAll}>
+                  Clear
                 </button>
               )}
             </div>
 
-            {/* Category Filter */}
-            <div className="filter-group">
-              <h3 className="filter-group-title">Category</h3>
-              <div className="filter-list">
+            {/* Categories Checkbox List (Dynamic Counts from Prisma) */}
+            <div className="ed-filter-section">
+              <h2 className="ed-filter-title">Categories</h2>
+              <div className="ed-checkbox-list">
                 <button
                   type="button"
-                  className={`filter-list-item ${selectedCategory === 'all' && !wishlistOnly ? 'active' : ''}`}
+                  className={`ed-checkbox-row ${selectedCategory === 'all' && !wishlistOnly ? 'active' : ''}`}
                   onClick={() => updateFilters({ category: 'all', wishlist: false })}
                 >
-                  <span>All Categories</span>
+                  <span className="ed-checkbox-box">
+                    {selectedCategory === 'all' && !wishlistOnly && <Check size={11} strokeWidth={3} />}
+                  </span>
+                  <span className="ed-checkbox-label">
+                    All Products{totalCatalogCount > 0 ? ` (${totalCatalogCount})` : ''}
+                  </span>
                 </button>
-                {categories.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className={`filter-list-item ${selectedCategory === cat.slug && !wishlistOnly ? 'active' : ''}`}
-                    onClick={() => updateFilters({ category: cat.slug, wishlist: false })}
-                  >
-                    <span>{cat.name}</span>
-                  </button>
-                ))}
+
+                {categories.map((cat) => {
+                  const isActive = selectedCategory === cat.slug && !wishlistOnly;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={`ed-checkbox-row ${isActive ? 'active' : ''}`}
+                      onClick={() => updateFilters({ category: cat.slug, wishlist: false })}
+                    >
+                      <span className="ed-checkbox-box">
+                        {isActive && <Check size={11} strokeWidth={3} />}
+                      </span>
+                      <span className="ed-checkbox-label">
+                        {cat.name} ({Number(cat.product_count) || 0})
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Price Filter */}
-            <div className="filter-group">
-              <h3 className="filter-group-title">Price Range (₹)</h3>
-
-              <div className="filter-pills" style={{ marginBottom: 12 }}>
-                {PRICE_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className={`filter-pill ${isPresetActive(preset) ? 'active' : ''}`}
-                    style={{ padding: '6px 12px', fontSize: 12.5 }}
-                    onClick={() => updateFilters({ minPrice: preset.min, maxPrice: preset.max })}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-
+            {/* Dynamic Price Filter */}
+            <div className="ed-filter-section">
+              <h2 className="ed-filter-title">Price (₹)</h2>
               <form onSubmit={handleApplyPrice} className="price-range-form">
                 <div className="price-inputs-row">
                   <div className="price-input-wrap">
@@ -301,80 +368,122 @@ export default function ProductsPage() {
                     />
                   </div>
                 </div>
-                <button type="submit" className="btn btn-primary btn-sm" style={{ width: '100%' }}>
+                <button type="submit" className="ed-apply-btn">
                   Apply Price
                 </button>
               </form>
             </div>
 
-            {/* Wishlist Filter */}
+            {/* Wishlist Filter (only when customer has saved items) */}
             {wishlist.length > 0 && (
-              <div className="filter-group" style={{ borderBottom: 'none', paddingBottom: 0 }}>
+              <div className="ed-filter-section" style={{ borderBottom: 'none' }}>
                 <button
                   type="button"
-                  className={`filter-list-item ${wishlistOnly ? 'active' : ''}`}
+                  className={`ed-checkbox-row ${wishlistOnly ? 'active' : ''}`}
                   onClick={() => updateFilters({ wishlist: wishlistOnly ? false : '1', category: 'all' })}
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <Heart size={14} /> Saved Wishlist ({wishlist.length})
+                  <span className="ed-checkbox-box">
+                    {wishlistOnly && <Check size={11} strokeWidth={3} />}
                   </span>
+                  <span className="ed-checkbox-label">Saved Wishlist ({wishlist.length})</span>
                 </button>
               </div>
             )}
           </aside>
 
-          {/* Right Product Area */}
-          <section className="products-main">
-            {/* Search & Sort Toolbar */}
-            <div className="products-toolbar">
-              <div className="products-search-box">
-                <Search size={16} color="var(--pg-muted)" />
-                <input
-                  type="text"
-                  placeholder="Search products by name, SKU, or category..."
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  aria-label="Search products"
-                />
-                {searchInput && (
-                  <button
-                    type="button"
-                    className="products-search-clear"
-                    onClick={() => {
-                      setSearchInput('');
-                      updateFilters({ search: '' });
-                    }}
-                    aria-label="Clear search"
-                  >
-                    <X size={14} />
-                  </button>
+          {/* Right Product Section */}
+          <section className="ed-products-main">
+            {/* Minimal Top Toolbar */}
+            <div className="ed-toolbar">
+              <div className="ed-toolbar-left">
+                <span className="ed-count-text">
+                  {loading
+                    ? 'Loading products...'
+                    : pagination.total === 0
+                    ? 'Showing 0 products'
+                    : pagination.totalPages > 1
+                    ? `Showing ${showingFrom}–${showingTo} of ${pagination.total} products`
+                    : `Showing ${pagination.total} product${pagination.total === 1 ? '' : 's'}`}
+                </span>
+                {activeCategoryObj && (
+                  <span className="ed-toolbar-cat-crumb">
+                    · <Link to="/products">All</Link> / {activeCategoryObj.name}
+                  </span>
                 )}
               </div>
 
-              <select
-                className="select-control"
-                value={sortBy}
-                onChange={(e) => updateFilters({ sort: e.target.value })}
-                aria-label="Sort products"
-              >
-                <option value="featured">Sort: Featured</option>
-                <option value="price_asc">Price: Low to High</option>
-                <option value="price_desc">Price: High to Low</option>
-                <option value="rating">Top Rated</option>
-                <option value="newest">Newest Arrivals</option>
-              </select>
+              <div className="ed-toolbar-right">
+                <div className="ed-search-inline">
+                  <Search size={14} color="var(--pg-muted)" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    placeholder="Search..."
+                    value={searchInput}
+                    onChange={(e) => setSearchInput(e.target.value)}
+                    aria-label="Search products"
+                  />
+                  {searchInput && (
+                    <button
+                      type="button"
+                      className="products-search-clear"
+                      onClick={() => {
+                        setSearchInput('');
+                        updateFilters({ search: '' });
+                      }}
+                      aria-label="Clear search"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+
+                <label className="ed-sort-wrap">
+                  <span>Sort by:</span>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => updateFilters({ sort: e.target.value })}
+                    aria-label="Sort products"
+                  >
+                    <option value="featured">Featured</option>
+                    <option value="rating">Top Rated</option>
+                    <option value="price_asc">Price: Low to High</option>
+                    <option value="price_desc">Price: High to Low</option>
+                    <option value="newest">Newest</option>
+                  </select>
+                </label>
+
+                <div className="ed-view-toggle" role="group" aria-label="Product view mode">
+                  <button
+                    type="button"
+                    className={`ed-view-btn ${viewMode === 'grid' ? 'active' : ''}`}
+                    onClick={() => setViewMode('grid')}
+                    aria-label="Grid view"
+                  >
+                    <LayoutGrid size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`ed-view-btn ${viewMode === 'list' ? 'active' : ''}`}
+                    onClick={() => setViewMode('list')}
+                    aria-label="List view"
+                  >
+                    <List size={16} />
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* Active Filter Chips */}
             {hasActiveFilters && (
-              <div className="active-filters-row">
+              <div className="active-filters-row" style={{ marginBottom: 20 }}>
                 {selectedCategory !== 'all' && (
                   <button
                     type="button"
                     className="active-filter-chip"
                     onClick={() => updateFilters({ category: 'all' })}
                   >
-                    Category: {activeCategoryObj?.name || selectedCategory} <X size={13} />
+                    {activeCategoryObj?.name || selectedCategory} <X size={13} />
                   </button>
                 )}
                 {(minPriceParam || maxPriceParam) && (
@@ -383,7 +492,7 @@ export default function ProductsPage() {
                     className="active-filter-chip"
                     onClick={() => updateFilters({ minPrice: '', maxPrice: '' })}
                   >
-                    Price: {priceChipLabel()} <X size={13} />
+                    {priceChipLabel()} <X size={13} />
                   </button>
                 )}
                 {searchParam && (
@@ -395,7 +504,7 @@ export default function ProductsPage() {
                       updateFilters({ search: '' });
                     }}
                   >
-                    Search: “{searchParam}” <X size={13} />
+                    “{searchParam}” <X size={13} />
                   </button>
                 )}
                 {wishlistOnly && (
@@ -404,7 +513,7 @@ export default function ProductsPage() {
                     className="active-filter-chip"
                     onClick={() => updateFilters({ wishlist: false })}
                   >
-                    Wishlist Only <X size={13} />
+                    Wishlist <X size={13} />
                   </button>
                 )}
               </div>
@@ -413,45 +522,89 @@ export default function ProductsPage() {
             {error && <div className="alert-box alert-error">{error}</div>}
 
             {loading ? (
-              <div className="panel-card" style={{ textAlign: 'center', padding: 60 }}>
-                <Loader2 size={26} className="spin" color="var(--pg-olive-deep)" style={{ margin: '0 auto 10px' }} />
-                <div style={{ color: 'var(--pg-muted)' }}>Loading products...</div>
+              <div style={{ textAlign: 'center', padding: 64 }}>
+                <Loader2
+                  size={24}
+                  className="spin"
+                  color="var(--pg-olive-deep)"
+                  style={{ margin: '0 auto 10px' }}
+                />
+                <div style={{ color: 'var(--pg-muted)', fontSize: 14 }}>Loading products...</div>
               </div>
             ) : displayedProducts.length === 0 ? (
-              <div className="panel-card" style={{ textAlign: 'center', padding: 54 }}>
+              <div style={{ textAlign: 'center', padding: 60, border: '1px dashed var(--pg-border)', borderRadius: 14 }}>
                 <h2 className="font-serif" style={{ fontSize: 28, margin: '0 0 8px' }}>
                   No products found
                 </h2>
-                <p style={{ color: 'var(--pg-muted)', margin: '0 0 18px' }}>
-                  Try adjusting your category, price range, or search query.
+                <p style={{ color: 'var(--pg-muted)', margin: '0 0 18px', fontSize: 14 }}>
+                  Try adjusting your category, price range, or search filter.
                 </p>
                 {hasActiveFilters && (
-                  <button type="button" className="btn btn-primary btn-sm" onClick={handleClearAll}>
-                    Reset All Filters
+                  <button type="button" className="ed-pill-btn ed-pill-dark" onClick={handleClearAll}>
+                    Reset Filters
                   </button>
                 )}
               </div>
             ) : (
-              <div className="products-grid-3">
-                {displayedProducts.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    onQuickView={setSelectedProduct}
-                  />
-                ))}
-              </div>
+              <>
+                <div className={viewMode === 'list' ? 'ed-products-list' : 'ed-products-grid'}>
+                  {displayedProducts.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      viewMode={viewMode}
+                    />
+                  ))}
+                </div>
+
+                {pagination.totalPages > 1 && (
+                  <nav className="ed-pagination" aria-label="Product pagination">
+                    <button
+                      type="button"
+                      className="ed-page-btn ed-page-nav"
+                      disabled={!pagination.hasPrev}
+                      onClick={() => goToPage(pagination.page - 1)}
+                    >
+                      <ChevronLeft size={16} />
+                      <span>Previous</span>
+                    </button>
+
+                    <div className="ed-page-numbers">
+                      {getPageNumbers(pagination.page, pagination.totalPages).map((entry, idx) =>
+                        entry === '...' ? (
+                          <span key={`ellipsis-${idx}`} className="ed-page-ellipsis">
+                            …
+                          </span>
+                        ) : (
+                          <button
+                            key={entry}
+                            type="button"
+                            className={`ed-page-btn ${pagination.page === entry ? 'active' : ''}`}
+                            aria-current={pagination.page === entry ? 'page' : undefined}
+                            onClick={() => goToPage(entry)}
+                          >
+                            {entry}
+                          </button>
+                        )
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="ed-page-btn ed-page-nav"
+                      disabled={!pagination.hasNext}
+                      onClick={() => goToPage(pagination.page + 1)}
+                    >
+                      <span>Next</span>
+                      <ChevronRight size={16} />
+                    </button>
+                  </nav>
+                )}
+              </>
             )}
           </section>
         </div>
       </div>
-
-      {selectedProduct && (
-        <ProductModal
-          product={selectedProduct}
-          onClose={() => setSelectedProduct(null)}
-        />
-      )}
     </main>
   );
 }

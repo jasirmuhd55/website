@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
   Award,
+  Droplets,
   Headphones,
   Heart,
   Leaf,
+  Rabbit,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -14,7 +16,6 @@ import {
 import { api } from '../api/client';
 import { useCart } from '../context/CartContext';
 import ProductCard from '../components/ProductCard';
-import ProductModal from '../components/ProductModal';
 
 const BLOG_POSTS = [
   {
@@ -51,6 +52,7 @@ export default function HomePage({ externalSearch }) {
   const { wishlist } = useCart();
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
+  const [latestProducts, setLatestProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -58,7 +60,6 @@ export default function HomePage({ externalSearch }) {
   const [wishlistOnly, setWishlistOnly] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState('featured');
-  const [selectedProduct, setSelectedProduct] = useState(null);
   const [selectedBlog, setSelectedBlog] = useState(null);
 
   useEffect(() => {
@@ -83,6 +84,11 @@ export default function HomePage({ externalSearch }) {
     api
       .getCategories()
       .then((res) => setCategories(res.categories || []))
+      .catch(() => {});
+
+    api
+      .getProducts({ sort: 'newest' })
+      .then((res) => setLatestProducts((res.products || []).slice(0, 4)))
       .catch(() => {});
   }, []);
 
@@ -123,15 +129,6 @@ export default function HomePage({ externalSearch }) {
     ? products.filter((p) => wishlist.includes(p.id))
     : products;
 
-  const bestSellers = products.filter((p) => p.is_best_seller).slice(0, 4);
-
-  const handleCategorySelect = (slug) => {
-    setWishlistOnly(false);
-    setSelectedCategory(slug);
-    const el = document.getElementById('shop-catalog');
-    if (el) el.scrollIntoView({ behavior: 'smooth' });
-  };
-
   return (
     <main>
       {/* Full-Viewport Above-the-Fold Wrapper (Navbar + Hero + Trust Strip = 100svh on laptop) */}
@@ -140,7 +137,7 @@ export default function HomePage({ externalSearch }) {
         <section className="hero-section">
           <div className="container hero-grid">
             <div className="hero-content">
-              <p className="hero-script">Natural Beauty</p>
+              <p className="hero-eyebrow">NATURAL BEAUTY</p>
               <h1 className="hero-title">
                 Glow Naturally,
                 <br />
@@ -149,21 +146,61 @@ export default function HomePage({ externalSearch }) {
               <p className="hero-subtitle">
                 Premium skincare &amp; botanical beauty products crafted for healthy, radiant, and confident skin—delivered straight to your doorstep.
               </p>
+
               <div className="hero-cta-row">
-                <a href="#shop-catalog" className="btn btn-primary">
+                <Link to="/products" className="btn btn-primary hero-shop-btn">
                   Shop the Collection <ArrowRight size={16} />
-                </a>
-                <div className="natural-seal">
-                  <Leaf size={18} style={{ marginBottom: 3 }} />
-                  100%
-                  <br />
-                  Natural
-                </div>
+                </Link>
+              </div>
+
+              <div className="hero-mini-trust">
+                <span className="hero-mini-item">
+                  <Leaf size={15} strokeWidth={1.6} /> 100% Botanical
+                </span>
+                <span className="hero-mini-item">
+                  <Droplets size={15} strokeWidth={1.6} /> Dermatologist Tested
+                </span>
+                <span className="hero-mini-item">
+                  <Rabbit size={15} strokeWidth={1.6} /> Cruelty-Free
+                </span>
               </div>
             </div>
 
-            <div className="hero-media">
-              <img src="/images/hero-beauty.jpg" alt="PureGlow Natural Beauty Skincare" />
+            <div className="hero-collage">
+              <span className="hero-arch-outline" aria-hidden="true" />
+              <div className="hero-arch-secondary">
+                <img src="/images/cat-skincare.jpg" alt="PureGlow Botanical Skincare Bottles" />
+              </div>
+              <div className="hero-arch-primary">
+                <img src="/images/hero-beauty.jpg" alt="PureGlow Natural Beauty Skincare" />
+              </div>
+              <div className="hero-stamp-badge" aria-label="100% Natural, Organic Sourced">
+                <svg viewBox="0 0 110 110" className="hero-stamp-svg" aria-hidden="true">
+                  <defs>
+                    <path
+                      id="hero-stamp-top"
+                      d="M 16,55 A 39,39 0 0,1 94,55"
+                    />
+                    <path
+                      id="hero-stamp-bottom"
+                      d="M 94,55 A 39,39 0 0,1 16,55"
+                    />
+                  </defs>
+                  <circle cx="55" cy="55" r="52" fill="#efe7dc" stroke="#5d5c50" strokeWidth="1.2" />
+                  <circle cx="55" cy="55" r="32" fill="none" stroke="rgba(93,92,80,0.2)" strokeWidth="0.8" />
+                  <text fill="#2d3124" fontSize="9.6" fontWeight="600" letterSpacing="1.1">
+                    <textPath href="#hero-stamp-top" startOffset="50%" textAnchor="middle">
+                      100% Natural
+                    </textPath>
+                  </text>
+                  <text fill="#2d3124" fontSize="8.8" fontWeight="600" letterSpacing="0.9">
+                    <textPath href="#hero-stamp-bottom" startOffset="50%" textAnchor="middle">
+                      Organic Sourced
+                    </textPath>
+                  </text>
+                </svg>
+                <Leaf size={20} strokeWidth={1.6} className="hero-stamp-leaf" />
+              </div>
             </div>
           </div>
         </section>
@@ -215,16 +252,16 @@ export default function HomePage({ externalSearch }) {
 
           <div className="category-grid">
             {categories.map((cat) => (
-              <div
+              <Link
                 key={cat.id}
+                to={`/products?category=${encodeURIComponent(cat.slug)}`}
                 className={`category-card ${selectedCategory === cat.slug ? 'active' : ''}`}
-                onClick={() => handleCategorySelect(cat.slug)}
               >
                 <div className="category-img-wrap">
                   <img src={cat.image_url} alt={cat.name} />
                 </div>
                 <div className="category-name">{cat.name}</div>
-              </div>
+              </Link>
             ))}
           </div>
         </div>
@@ -242,9 +279,9 @@ export default function HomePage({ externalSearch }) {
             <p className="offer-sub">
               Your Favorite Beauty Products · Handpicked Botanical Favorites
             </p>
-            <a href="#shop-catalog" className="btn btn-cream">
+            <Link to="/products" className="btn btn-cream">
               Shop Now <ArrowRight size={16} />
-            </a>
+            </Link>
           </div>
           <div className="glow-circle-badge">
             <span>
@@ -256,20 +293,20 @@ export default function HomePage({ externalSearch }) {
         </div>
       </section>
 
-      {/* Best Sellers Showcase (when viewing All & no search filter) */}
-      {selectedCategory === 'all' && !searchTerm && bestSellers.length > 0 && (
+      {/* Latest Products Showcase (when viewing All & no search filter) */}
+      {selectedCategory === 'all' && !searchTerm && latestProducts.length > 0 && (
         <section className="section-block" style={{ paddingBottom: 16 }}>
           <div className="container">
             <div className="section-header">
               <div className="section-title-row">
-                <h2 className="section-title">Our Best Sellers</h2>
+                <h2 className="section-title">Latest Products</h2>
               </div>
-              <p className="section-subtitle">Loved by Thousands of PureGlow Customers</p>
+              <p className="section-subtitle">Fresh Botanical Arrivals from PureGlow</p>
             </div>
 
             <div className="product-grid">
-              {bestSellers.map((prod) => (
-                <ProductCard key={`best-${prod.id}`} product={prod} onQuickView={setSelectedProduct} />
+              {latestProducts.map((prod) => (
+                <ProductCard key={`latest-${prod.id}`} product={prod} />
               ))}
             </div>
           </div>
@@ -372,7 +409,7 @@ export default function HomePage({ externalSearch }) {
           ) : (
             <div className="product-grid">
               {displayedProducts.map((prod) => (
-                <ProductCard key={prod.id} product={prod} onQuickView={setSelectedProduct} />
+                <ProductCard key={prod.id} product={prod} />
               ))}
             </div>
           )}
@@ -396,9 +433,9 @@ export default function HomePage({ externalSearch }) {
             <p style={{ color: 'var(--pg-muted)', margin: '0 0 22px', fontSize: 15 }}>
               At PureGlow, we believe true beauty comes from clean botanical care. Every serum, cream, and elixir is thoughtfully formulated without harsh parabens or sulfates to nourish your skin barrier and awaken your natural radiance.
             </p>
-            <a href="#shop-catalog" className="btn btn-primary">
+            <Link to="/products" className="btn btn-primary">
               Learn More &amp; Shop <ArrowRight size={16} />
-            </a>
+            </Link>
           </div>
 
           <div className="story-pillars">
@@ -477,9 +514,6 @@ export default function HomePage({ externalSearch }) {
           </div>
         </div>
       </section>
-
-      {/* Quick View Modal */}
-      <ProductModal product={selectedProduct} onClose={() => setSelectedProduct(null)} />
 
       {/* Blog Reader Modal */}
       {selectedBlog && (

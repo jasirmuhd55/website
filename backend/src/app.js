@@ -54,25 +54,52 @@ app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 // Verify Origin/Referer on all state-changing API requests + mount routes
 app.use('/api', verifyCsrfOrigin, apiRoutes);
 
-// Global error handler (including multer file errors)
+// Clean JSON 404 handler for unknown API endpoints (never return HTML error pages)
+app.use('/api', (_req, res) => {
+  return res.status(404).json({
+    error: 'The requested resource was not found.'
+  });
+});
+
+// Global error handler (returns safe, client-friendly messages; logs technical details server-side)
 app.use((err, _req, res, _next) => {
   logServerError('Unhandled API error:', err);
+
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid request format. Please try again.' });
+  }
 
   if (err?.code === 'LIMIT_FILE_SIZE') {
     return res.status(400).json({ error: 'Uploaded image exceeds the 5 MB limit.' });
   }
 
+  if (err?.code === 'P2002') {
+    return res.status(409).json({ error: 'This record already exists.' });
+  }
+
+  if (err?.code === 'P2025') {
+    return res.status(404).json({ error: 'The requested item was not found.' });
+  }
+
+  if (err?.code === 'P1001' || err?.code === 'P1002') {
+    return res.status(503).json({
+      error: 'Service is temporarily unavailable. Please try again shortly.'
+    });
+  }
+
   const statusCode = Number(err?.statusCode || err?.status) || 500;
-  const isProd = process.env.NODE_ENV === 'production';
 
   if (statusCode >= 500) {
-    return res.status(500).json({
-      error: isProd ? 'An unexpected server error occurred.' : err?.message || 'Server error'
+    return res.status(statusCode === 502 || statusCode === 503 || statusCode === 504 ? statusCode : 500).json({
+      error:
+        statusCode === 502 || statusCode === 503 || statusCode === 504
+          ? 'Service is temporarily unavailable. Please try again shortly.'
+          : 'Something went wrong on our end. Please try again in a moment.'
     });
   }
 
   return res.status(statusCode).json({
-    error: err?.message || 'Invalid request.'
+    error: err?.message || 'Invalid request. Please check your details and try again.'
   });
 });
 

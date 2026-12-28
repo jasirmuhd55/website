@@ -28,55 +28,62 @@ function serializeProduct(row) {
   };
 }
 
+function buildProductWhere({ category, search, bestSeller, featured, includeInactive, minPrice, maxPrice }) {
+  const where = {};
+
+  if (includeInactive !== '1' && includeInactive !== 'true') {
+    where.is_active = true;
+  }
+
+  if (category && category !== 'all') {
+    const numericCat = Number(category);
+    where.category = Number.isInteger(numericCat)
+      ? { OR: [{ slug: String(category) }, { id: numericCat }] }
+      : { slug: String(category) };
+  }
+
+  const priceFilter = {};
+  if (minPrice !== undefined && minPrice !== '') {
+    const parsedMin = Number(minPrice);
+    if (Number.isFinite(parsedMin) && parsedMin >= 0) {
+      priceFilter.gte = parsedMin;
+    }
+  }
+  if (maxPrice !== undefined && maxPrice !== '') {
+    const parsedMax = Number(maxPrice);
+    if (Number.isFinite(parsedMax) && parsedMax >= 0) {
+      priceFilter.lte = parsedMax;
+    }
+  }
+  if (Object.keys(priceFilter).length > 0) {
+    where.price = priceFilter;
+  }
+
+  if (bestSeller === '1' || bestSeller === 'true') {
+    where.is_best_seller = true;
+  }
+
+  if (featured === '1' || featured === 'true') {
+    where.is_featured = true;
+  }
+
+  if (search && String(search).trim()) {
+    const term = String(search).trim();
+    where.OR = [
+      { name: { contains: term } },
+      { short_description: { contains: term } },
+      { sku: { contains: term } },
+      { category: { name: { contains: term } } }
+    ];
+  }
+
+  return where;
+}
+
 const ProductModel = {
-  async findAll({ category, search, bestSeller, featured, includeInactive, minPrice, maxPrice, sort = 'featured' }) {
-    const where = {};
-
-    if (includeInactive !== '1' && includeInactive !== 'true') {
-      where.is_active = true;
-    }
-
-    if (category && category !== 'all') {
-      const numericCat = Number(category);
-      where.category = Number.isInteger(numericCat)
-        ? { OR: [{ slug: String(category) }, { id: numericCat }] }
-        : { slug: String(category) };
-    }
-
-    const priceFilter = {};
-    if (minPrice !== undefined && minPrice !== '') {
-      const parsedMin = Number(minPrice);
-      if (Number.isFinite(parsedMin) && parsedMin >= 0) {
-        priceFilter.gte = parsedMin;
-      }
-    }
-    if (maxPrice !== undefined && maxPrice !== '') {
-      const parsedMax = Number(maxPrice);
-      if (Number.isFinite(parsedMax) && parsedMax >= 0) {
-        priceFilter.lte = parsedMax;
-      }
-    }
-    if (Object.keys(priceFilter).length > 0) {
-      where.price = priceFilter;
-    }
-
-    if (bestSeller === '1' || bestSeller === 'true') {
-      where.is_best_seller = true;
-    }
-
-    if (featured === '1' || featured === 'true') {
-      where.is_featured = true;
-    }
-
-    if (search && String(search).trim()) {
-      const term = String(search).trim();
-      where.OR = [
-        { name: { contains: term } },
-        { short_description: { contains: term } },
-        { sku: { contains: term } },
-        { category: { name: { contains: term } } }
-      ];
-    }
+  async findAll(filters = {}) {
+    const { sort = 'featured' } = filters;
+    const where = buildProductWhere(filters);
 
     const rows = await prisma.product.findMany({
       where,
@@ -89,6 +96,41 @@ const ProductModel = {
     });
 
     return rows.map(serializeProduct);
+  },
+
+  async findPaginated(filters = {}) {
+    const { sort = 'featured', page = 1, limit = 8 } = filters;
+    const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 8));
+    const requestedPage = Math.max(1, parseInt(page, 10) || 1);
+    const where = buildProductWhere(filters);
+
+    const total = await prisma.product.count({ where });
+    const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+    const safePage = Math.min(requestedPage, totalPages);
+
+    const rows = await prisma.product.findMany({
+      where,
+      orderBy: SORT_MAP[sort] || SORT_MAP.featured,
+      skip: (safePage - 1) * safeLimit,
+      take: safeLimit,
+      include: {
+        category: {
+          select: { name: true, slug: true }
+        }
+      }
+    });
+
+    return {
+      products: rows.map(serializeProduct),
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages,
+        hasPrev: safePage > 1,
+        hasNext: safePage < totalPages
+      }
+    };
   },
 
   async findByIdOrSlug(idOrSlug) {

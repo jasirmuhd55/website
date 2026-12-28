@@ -68,8 +68,13 @@ const productController = {
       if (!req.admin) {
         delete query.includeInactive;
       }
+      if (query.page !== undefined || query.limit !== undefined) {
+        const result = await ProductModel.findPaginated(query);
+        return res.json(result);
+      }
+
       const products = await ProductModel.findAll(query);
-      res.json({ products });
+      return res.json({ products });
     } catch (err) {
       logServerError('Error fetching products:', err);
       res.status(500).json({ error: 'Failed to load products.' });
