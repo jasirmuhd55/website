@@ -1,8 +1,9 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { Heart, Loader2, ShoppingBag, Star } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 
-export default function ProductCard({ product, onQuickView }) {
+export default function ProductCard({ product }) {
   const { items, updatingIds, addItem, wishlist, toggleWishlist } = useCart();
   const isWishlisted = wishlist.includes(product.id);
   const stockCount = Number(product.stock_quantity) || 0;
@@ -14,7 +15,7 @@ export default function ProductCard({ product, onQuickView }) {
 
   return (
     <article className="product-card">
-      <div className="product-img-box" onClick={() => onQuickView(product)}>
+      <Link to={`/products/${product.id}`} className="product-img-box" style={{ display: 'block' }}>
         <img src={product.image_url} alt={product.name} loading="lazy" />
         {outOfStock ? (
           <span className="product-tag soldout">Out of Stock</span>
@@ -25,6 +26,7 @@ export default function ProductCard({ product, onQuickView }) {
           type="button"
           className="wishlist-btn"
           onClick={(e) => {
+            e.preventDefault();
             e.stopPropagation();
             toggleWishlist(product.id);
           }}
@@ -36,12 +38,14 @@ export default function ProductCard({ product, onQuickView }) {
             color={isWishlisted ? '#b5453b' : 'var(--pg-olive-deep)'}
           />
         </button>
-      </div>
+      </Link>
 
       <div className="product-body">
         <div className="product-cat">{product.category_name}</div>
-        <h3 className="product-title" onClick={() => onQuickView(product)}>
-          {product.name}
+        <h3 className="product-title">
+          <Link to={`/products/${product.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+            {product.name}
+          </Link>
         </h3>
         <p className="product-short">{product.short_description}</p>
 

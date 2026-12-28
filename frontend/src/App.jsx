@@ -6,6 +6,8 @@ import Navbar from './components/Navbar';
 import CartDrawer from './components/CartDrawer';
 import Footer from './components/Footer';
 import HomePage from './pages/HomePage';
+import ProductsPage from './pages/ProductsPage';
+import ProductDetailPage from './pages/ProductDetailPage';
 import CheckoutPage from './pages/CheckoutPage';
 import LoginPage from './pages/LoginPage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
@@ -19,12 +21,9 @@ function AppShell() {
   const isAdminRoute = location.pathname.startsWith('/admin');
 
   const handleSearchSubmit = (q) => {
-    setNavSearch(q);
-    navigate('/');
-    setTimeout(() => {
-      const el = document.getElementById('shop-catalog');
-      if (el) el.scrollIntoView({ behavior: 'smooth' });
-    }, 60);
+    const trimmed = String(q || '').trim();
+    setNavSearch(trimmed);
+    navigate(trimmed ? `/products?search=${encodeURIComponent(trimmed)}` : '/products');
   };
 
   return (
@@ -34,6 +33,8 @@ function AppShell() {
       <div style={{ flex: 1 }}>
         <Routes>
           <Route path="/" element={<HomePage externalSearch={navSearch} />} />
+          <Route path="/products" element={<ProductsPage />} />
+          <Route path="/products/:id" element={<ProductDetailPage />} />
           <Route path="/checkout" element={<CheckoutPage />} />
           <Route path="/order-confirmation" element={<OrderConfirmationPage />} />
           <Route path="/login" element={<LoginPage />} />

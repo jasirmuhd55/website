@@ -134,71 +134,74 @@ export default function HomePage({ externalSearch }) {
 
   return (
     <main>
-      {/* Hero Banner */}
-      <section className="hero-section">
-        <div className="container hero-grid">
-          <div className="hero-content">
-            <p className="hero-script">Natural Beauty</p>
-            <h1 className="hero-title">
-              Glow Naturally,
-              <br />
-              Live Beautifully
-            </h1>
-            <p className="hero-subtitle">
-              Premium skincare &amp; botanical beauty products crafted for healthy, radiant, and confident skin—delivered straight to your doorstep.
-            </p>
-            <div className="hero-cta-row">
-              <a href="#shop-catalog" className="btn btn-primary">
-                Shop the Collection <ArrowRight size={16} />
-              </a>
-              <div className="natural-seal">
-                <Leaf size={18} style={{ marginBottom: 3 }} />
-                100%
+      {/* Full-Viewport Above-the-Fold Wrapper (Navbar + Hero + Trust Strip = 100svh on laptop) */}
+      <div className="hero-viewport">
+        {/* Hero Banner */}
+        <section className="hero-section">
+          <div className="container hero-grid">
+            <div className="hero-content">
+              <p className="hero-script">Natural Beauty</p>
+              <h1 className="hero-title">
+                Glow Naturally,
                 <br />
-                Natural
+                Live Beautifully
+              </h1>
+              <p className="hero-subtitle">
+                Premium skincare &amp; botanical beauty products crafted for healthy, radiant, and confident skin—delivered straight to your doorstep.
+              </p>
+              <div className="hero-cta-row">
+                <a href="#shop-catalog" className="btn btn-primary">
+                  Shop the Collection <ArrowRight size={16} />
+                </a>
+                <div className="natural-seal">
+                  <Leaf size={18} style={{ marginBottom: 3 }} />
+                  100%
+                  <br />
+                  Natural
+                </div>
+              </div>
+            </div>
+
+            <div className="hero-media">
+              <img src="/images/hero-beauty.jpg" alt="PureGlow Natural Beauty Skincare" />
+            </div>
+          </div>
+        </section>
+
+        {/* Trust Strip */}
+        <section id="trust-strip" className="trust-strip">
+          <div className="container trust-grid">
+            <div className="trust-item">
+              <Truck size={26} className="trust-icon" strokeWidth={1.6} />
+              <div>
+                <p className="trust-title">Free Shipping</p>
+                <p className="trust-desc">On Orders ₹50+</p>
+              </div>
+            </div>
+            <div className="trust-item">
+              <ShieldCheck size={26} className="trust-icon" strokeWidth={1.6} />
+              <div>
+                <p className="trust-title">Secure Payment</p>
+                <p className="trust-desc">100% Protected Checkout</p>
+              </div>
+            </div>
+            <div className="trust-item">
+              <Headphones size={26} className="trust-icon" strokeWidth={1.6} />
+              <div>
+                <p className="trust-title">24/7 Support</p>
+                <p className="trust-desc">Always Here For You</p>
+              </div>
+            </div>
+            <div className="trust-item">
+              <RefreshCw size={26} className="trust-icon" strokeWidth={1.6} />
+              <div>
+                <p className="trust-title">Easy Returns</p>
+                <p className="trust-desc">Hassle Free Guarantee</p>
               </div>
             </div>
           </div>
-
-          <div className="hero-media">
-            <img src="/images/hero-beauty.jpg" alt="PureGlow Natural Beauty Skincare" />
-          </div>
-        </div>
-      </section>
-
-      {/* Trust Strip */}
-      <section id="trust-strip" className="trust-strip">
-        <div className="container trust-grid">
-          <div className="trust-item">
-            <Truck size={26} className="trust-icon" strokeWidth={1.6} />
-            <div>
-              <p className="trust-title">Free Shipping</p>
-              <p className="trust-desc">On Orders ₹50+</p>
-            </div>
-          </div>
-          <div className="trust-item">
-            <ShieldCheck size={26} className="trust-icon" strokeWidth={1.6} />
-            <div>
-              <p className="trust-title">Secure Payment</p>
-              <p className="trust-desc">100% Protected Checkout</p>
-            </div>
-          </div>
-          <div className="trust-item">
-            <Headphones size={26} className="trust-icon" strokeWidth={1.6} />
-            <div>
-              <p className="trust-title">24/7 Support</p>
-              <p className="trust-desc">Always Here For You</p>
-            </div>
-          </div>
-          <div className="trust-item">
-            <RefreshCw size={26} className="trust-icon" strokeWidth={1.6} />
-            <div>
-              <p className="trust-title">Easy Returns</p>
-              <p className="trust-desc">Hassle Free Guarantee</p>
-            </div>
-          </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
       {/* Shop by Category */}
       <section className="section-block">

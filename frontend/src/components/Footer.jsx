@@ -58,7 +58,7 @@ export default function Footer() {
             <h4 className="footer-heading">Quick Links</h4>
             <ul className="footer-links">
               <li><Link to="/">Home</Link></li>
-              <li><a href="/#shop-catalog">Shop Collection</a></li>
+              <li><Link to="/products">All Products</Link></li>
               <li><a href="/#beauty-story">Our Story</a></li>
               <li><a href="/#beauty-blog">Beauty Journal</a></li>
               <li><Link to="/login">Customer Login</Link></li>
